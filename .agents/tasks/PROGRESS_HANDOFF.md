@@ -1,6 +1,6 @@
 # Progress Handoff
 
-## Current Session: DONE (background update checks and an update notification in the tray)
+## Current Session: DONE (background update checks and an update notification in the tray; released as v0.3.1)
 
 Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
@@ -33,7 +33,7 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 ### Still to do
 
-- Release it (bump to 0.3.1, `pwsh scripts/release.ps1`) when the user wants it.
+- Released as **v0.3.1** (`pwsh scripts/release.ps1 -Notes …`, user-facing notes). The GitHub release is Latest with the zip (10.1 MB), `latest.json` and `.sig`; the feed (`releases/latest/download/latest.json`) reports 0.3.1. The user's installed 0.3.0 checks only at launch or on Check now (0.3.0 has no background checks), so it finds 0.3.1 at its next start or on **Check now**.
 - Optional (from the earlier discussion): download in the background so Install only swaps and restarts; "Skip this version"; `wsv self-update` for CLI-only users (would move the updater out of wsv-gui only, so it's the user's call).
 - MySQL 8.4.13.1 and the 9.7 LTS line are still not in the catalog; the tray's optional site list (ask first).
 
