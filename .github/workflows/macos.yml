@@ -1,0 +1,120 @@
+# macOS check: unit tests plus a real run of the stack on GitHub's macOS
+# runners (Apple silicon and Intel). Runs only when code or the catalog
+# changes (macOS minutes count 10x on private repos), or by hand.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/wsv-core/**"
+      - "crates/wsv-cli/**"
+      - "catalog/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/macos.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      # Throwaway credentials for this runner's fresh MySQL and WordPress
+      WSV_MYSQL_ROOT_PASSWORD: wsv-ci-root-Pass1
+      WSV_WP_ADMIN_PASSWORD: wsv-ci-admin-Pass1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ matrix.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      # The runner images may ship an older stable than rust-version needs
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustc --version
+
+      - name: Build wsv
+        id: build
+        run: |
+          cargo build --release -p wsv-cli
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+
+      - name: Homebrew Nginx and Redis
+        run: brew install nginx redis
+
+      - name: Install the stack
+        run: |
+          wsv stack install
+          wsv stack install redis
+          wsv stack install mailpit
+          wsv stack list
+
+      - name: Initialize MySQL
+        run: |
+          M="$HOME/.local/share/wsv/mysql/mysql-default"
+          "$M/bin/mysqld" --defaults-file="$M/my.ini" --initialize-insecure
+
+      - name: Start everything (Nginx through sudo)
+        run: |
+          wsv stack start
+          wsv stack status
+          wsv stack status --json
+
+      - name: Set the MySQL root password
+        run: |
+          "$HOME/.local/share/wsv/mysql/mysql-default/bin/mysql" -uroot --skip-password -h127.0.0.1 \
+            -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$WSV_MYSQL_ROOT_PASSWORD';"
+
+      - name: Nginx answers on 127.0.0.1:80
+        run: |
+          curl -sS -o /dev/null -w '%{http_code}\n' --max-time 10 http://127.0.0.1/
+          ps -o user=,pid=,command= -p "$(cat "$HOME/.local/share/wsv/nginx/nginx-default/logs/nginx.pid")"
+          ls -l "$HOME/.local/share/wsv/nginx/nginx-default/logs"
+
+      - name: Create a WordPress site
+        run: |
+          wsv site create mactest -y
+          grep mactest /etc/hosts
+          find "$HOME/.config/wsv" -name mactest.conf -exec head -4 {} \;
+          curl -sS -f -o /dev/null -w '%{http_code}\n' --max-time 15 http://mactest.local/
+          wsv site info mactest
+
+      - name: Restart Nginx, delete the site, stop
+        run: |
+          wsv stack restart nginx
+          wsv site delete mactest -y
+          if grep mactest /etc/hosts; then echo "hosts entry left"; exit 1; fi
+          wsv stack stop
+          wsv stack status || test $? -eq 3
+
+      # Last, so a failing unit test doesn't hide the real run's result
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p wsv-core -p wsv-cli
+
+      - name: Logs
+        if: failure()
+        run: |
+          for f in $(find "$HOME/.local/share/wsv" "$HOME/.config/wsv" -name '*.log' -o -name '*.err' 2>/dev/null); do
+            echo "== $f"; tail -n 40 "$f"
+          done

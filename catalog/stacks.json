@@ -1,0 +1,500 @@
+{
+	"schema": 2,
+	"nginx": {
+		"default": "1.31.11",
+		"system": {
+			"linux": {
+				"paths": [
+					"/usr/sbin/nginx"
+				],
+				"version_args": [
+					"-v"
+				],
+				"packages": {
+					"apt": "nginx",
+					"dnf": "nginx",
+					"pacman": "nginx",
+					"zypper": "nginx",
+					"apk": "nginx"
+				},
+				"copy": [
+					{
+						"from": "/etc/nginx/mime.types",
+						"to": "conf/mime.types"
+					},
+					{
+						"from": "/etc/nginx/fastcgi.conf",
+						"to": "conf/fastcgi.conf"
+					},
+					{
+						"from": "/etc/nginx/fastcgi_params",
+						"to": "conf/fastcgi_params"
+					},
+					{
+						"from": "/etc/nginx/scgi_params",
+						"to": "conf/scgi_params",
+						"optional": true
+					},
+					{
+						"from": "/etc/nginx/uwsgi_params",
+						"to": "conf/uwsgi_params",
+						"optional": true
+					},
+					{
+						"from": "/etc/nginx/koi-utf",
+						"to": "conf/koi-utf",
+						"optional": true
+					},
+					{
+						"from": "/etc/nginx/koi-win",
+						"to": "conf/koi-win",
+						"optional": true
+					},
+					{
+						"from": "/etc/nginx/win-utf",
+						"to": "conf/win-utf",
+						"optional": true
+					}
+				],
+				"dirs": [
+					"logs",
+					"temp",
+					"html"
+				]
+			},
+			"macos": {
+				"paths": [
+					"/opt/homebrew/bin/nginx",
+					"/usr/local/bin/nginx"
+				],
+				"version_args": [
+					"-v"
+				],
+				"packages": {
+					"brew": "nginx"
+				},
+				"copy": [
+					{
+						"from": "{prefix}/etc/nginx/mime.types",
+						"to": "conf/mime.types"
+					},
+					{
+						"from": "{prefix}/etc/nginx/fastcgi.conf",
+						"to": "conf/fastcgi.conf"
+					},
+					{
+						"from": "{prefix}/etc/nginx/fastcgi_params",
+						"to": "conf/fastcgi_params"
+					},
+					{
+						"from": "{prefix}/etc/nginx/scgi_params",
+						"to": "conf/scgi_params",
+						"optional": true
+					},
+					{
+						"from": "{prefix}/etc/nginx/uwsgi_params",
+						"to": "conf/uwsgi_params",
+						"optional": true
+					},
+					{
+						"from": "{prefix}/etc/nginx/koi-utf",
+						"to": "conf/koi-utf",
+						"optional": true
+					},
+					{
+						"from": "{prefix}/etc/nginx/koi-win",
+						"to": "conf/koi-win",
+						"optional": true
+					},
+					{
+						"from": "{prefix}/etc/nginx/win-utf",
+						"to": "conf/win-utf",
+						"optional": true
+					}
+				],
+				"dirs": [
+					"logs",
+					"temp",
+					"html"
+				]
+			}
+		},
+		"versions": [
+			{
+				"version": "1.31.11",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://nginx.org/download/nginx-1.31.11.zip",
+						"sha256": "1913c83d49159b2624106da6337095d34d835056ce585b91dd3aa76178f16538"
+					}
+				}
+			}
+		],
+		"upstream": [
+			{
+				"url": "https://nginx.org/en/download.html",
+				"pattern": "nginx-{version}.zip\"",
+				"os": [
+					"windows"
+				],
+				"branch_parts": 1
+			}
+		]
+	},
+	"php": {
+		"default": "8.6.1",
+		"versions": [
+			{
+				"version": "8.6.1",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://downloads.php.net/~windows/releases/archives/php-8.6.1-nts-Win32-vs18-x64.zip",
+						"sha256": "48dc7691fd204713785e348f1556abf799524ef53694d5b237de388342dbe397"
+					}
+				}
+			},
+			{
+				"version": "8.5.14",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://downloads.php.net/~windows/releases/archives/php-8.5.14-nts-Win32-vs17-x64.zip",
+						"sha256": "4cebe0d74f4945e2713062466d5d7cd32c50868ea38bc5606fe95360d582d8ae"
+					}
+				}
+			},
+			{
+				"version": "8.5.8",
+				"builds": {
+					"linux-x86_64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-cli-linux-x86_64.tar.gz",
+							"sha256": "bfaa12e0f6f5788259bc20d0d3f08e1e851bce7f05d43e38fb77041e12a32663"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-fpm-linux-x86_64.tar.gz",
+							"sha256": "d2a5c031ae23a72b97ed5ab739bd5b8fe75dd09754d2f406a9216b7d7c8311d8"
+						}
+					],
+					"linux-aarch64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-cli-linux-aarch64.tar.gz",
+							"sha256": "86ea1fe2f6d2415eff78c2e0bcb479b221d5637c89d72e19809b65c4c0527c27"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-fpm-linux-aarch64.tar.gz",
+							"sha256": "4bd94d191f1f8f620a1ca76236f679d2e2491ecfa987036fc6d7a7c08e663f3b"
+						}
+					],
+					"macos-x86_64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-cli-macos-x86_64.tar.gz",
+							"sha256": "d5a9a505ebce66c7f6b4f4e16629c36f385f2d360df915875722d67fe8bb2161"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-fpm-macos-x86_64.tar.gz",
+							"sha256": "57cdce953a8392e655a800908eb5e8fa61e2b7d795b8e7d3f354b3d81939563d"
+						}
+					],
+					"macos-aarch64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-cli-macos-aarch64.tar.gz",
+							"sha256": "5e5032e8244a2367b1e8a9c70ff6f793dee7433966c9291da85fadf2167cd55f"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-fpm-macos-aarch64.tar.gz",
+							"sha256": "1d994fbc4e49015a7cd4ad4fcb7c03e7e219f65fdb14e5e33ef1c44d928368e9"
+						}
+					]
+				}
+			},
+			{
+				"version": "8.4.29",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://downloads.php.net/~windows/releases/archives/php-8.4.29-nts-Win32-vs17-x64.zip",
+						"sha256": "ed349675f2a8d34dd19867285465ee594e24157c4969c1fe7538366892f0eaa6"
+					}
+				}
+			},
+			{
+				"version": "8.4.23",
+				"builds": {
+					"linux-x86_64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-cli-linux-x86_64.tar.gz",
+							"sha256": "5fa2b5f1cc9d7f79b19718926b4f4f0bb6949db52073b2fabf8ae52de3993af5"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-fpm-linux-x86_64.tar.gz",
+							"sha256": "40e341db82e5e90450122462aa6038fe653b63da951c1da1f10b15d0da4a26a0"
+						}
+					],
+					"linux-aarch64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-cli-linux-aarch64.tar.gz",
+							"sha256": "1faabbea9c500daab9ba202cb75ea9876191a2a8f902244e9d0464addb9b55b1"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-fpm-linux-aarch64.tar.gz",
+							"sha256": "8ca6b8d44f12f981cdd96b5aa31f6bf5373a89d201a4a49ed0feb5f242631dec"
+						}
+					],
+					"macos-x86_64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-cli-macos-x86_64.tar.gz",
+							"sha256": "be88a71134d43e8800946f8372da931ee1796c400a1fb4cf2afd718644251ffc"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-fpm-macos-x86_64.tar.gz",
+							"sha256": "67bbb7f2b2543d45c8a4ab0e4759fbd956530e87fba47a00505c06f09c9b9950"
+						}
+					],
+					"macos-aarch64": [
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-cli-macos-aarch64.tar.gz",
+							"sha256": "4a5dca6df0211f7fb21425cf1c867968b2dfb7c079f98cf37770c5728e0bf709"
+						},
+						{
+							"url": "https://dl.static-php.dev/static-php-cli/bulk/php-8.4.23-fpm-macos-aarch64.tar.gz",
+							"sha256": "1a417db44f0eb0b40a9f8cd862f24ecfabdea87f85863f30d218c4876bb688ef"
+						}
+					]
+				}
+			},
+			{
+				"version": "8.3.38",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://downloads.php.net/~windows/releases/archives/php-8.3.38-nts-Win32-vs16-x64.zip",
+						"sha256": "609140c75d5a7af995ab350be3f5a0013940b9c36bfb5d7396ce11c94a50ca03"
+					}
+				}
+			},
+			{
+				"version": "8.2.37",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://downloads.php.net/~windows/releases/archives/php-8.2.37-nts-Win32-vs16-x64.zip",
+						"sha256": "bd1a97d7330c7d4561a20cd632b8b52241570d63e191015451549062f724d4e7"
+					}
+				}
+			}
+		],
+		"upstream": [
+			{
+				"url": "https://downloads.php.net/~windows/releases/releases.json",
+				"pattern": "\"version\": \"{version}\"",
+				"os": [
+					"windows"
+				]
+			},
+			{
+				"url": "https://dl.static-php.dev/static-php-cli/bulk/",
+				"pattern": "php-{version}-fpm-",
+				"os": [
+					"linux",
+					"macos"
+				]
+			}
+		]
+	},
+	"mysql": {
+		"default": "8.4.13",
+		"versions": [
+			{
+				"version": "8.4.13",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip",
+						"sha256": "e9cd98b1d23f122987b1afca26ad942efec5891481103d48ae3cde237fa3ea54"
+					},
+					"linux-x86_64": {
+						"url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-linux-glibc2.28-x86_64-minimal.tar.xz",
+						"sha256": "5dfbb764f731df40ef9e4f5d69aed32bdac8ba1af20bd96b7d40a942d83d4ed2"
+					},
+					"linux-aarch64": {
+						"url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-linux-glibc2.28-aarch64.tar.xz",
+						"sha256": "6531bb50f64c986a2abdab6b647cbd553e8740b3e5d3867f5415e33568879fc9"
+					},
+					"macos-aarch64": {
+						"url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-macos15-arm64.tar.gz",
+						"sha256": "f324f8950e24d4147470bbc6a6ef0b90ef93b91d3fc74154b3d2ba085b44912a"
+					}
+				}
+			},
+			{
+				"version": "8.4.11",
+				"builds": {
+					"macos-x86_64": {
+						"url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.11-macos15-x86_64.tar.gz",
+						"sha256": "90e8aea10698d01b978f0179e72e8d5e2cbe9f9bd5771e88b0b75d7c82244d3f"
+					}
+				}
+			}
+		],
+		"upstream": [
+			{
+				"url": "https://github.com/mysql/mysql-server/tags.atom",
+				"pattern": "tag/mysql-{version}\"",
+				"branches": false
+			}
+		]
+	},
+	"redis": {
+		"default": "8.12.2",
+		"system": {
+			"linux": {
+				"paths": [
+					"/usr/bin/redis-server"
+				],
+				"version_args": [
+					"--version"
+				],
+				"packages": {
+					"apt": "redis-server",
+					"dnf": "redis",
+					"zypper": "redis",
+					"apk": "redis"
+				},
+				"dirs": [
+					"data",
+					"logs"
+				]
+			},
+			"macos": {
+				"paths": [
+					"/opt/homebrew/bin/redis-server",
+					"/usr/local/bin/redis-server"
+				],
+				"version_args": [
+					"--version"
+				],
+				"packages": {
+					"brew": "redis"
+				},
+				"dirs": [
+					"data",
+					"logs"
+				]
+			}
+		},
+		"versions": [
+			{
+				"version": "8.12.2",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://github.com/redis-windows/redis-windows/releases/download/8.12.2/Redis-8.12.2-Windows-x64-msys2.zip",
+						"sha256": "885bbe7c561448d65b7330a74b173a215a9003ef6299eaf765d6e0f9f775c16a"
+					}
+				}
+			}
+		],
+		"upstream": [
+			{
+				"url": "https://github.com/redis-windows/redis-windows/releases.atom",
+				"pattern": "releases/tag/{version}\"",
+				"os": [
+					"windows"
+				],
+				"branch_parts": 1
+			}
+		]
+	},
+	"valkey": {
+		"default": "9.2.2",
+		"system": {
+			"linux": {
+				"paths": [
+					"/usr/bin/valkey-server"
+				],
+				"version_args": [
+					"--version"
+				],
+				"packages": {
+					"apt": "valkey-server",
+					"dnf": "valkey",
+					"zypper": "valkey",
+					"apk": "valkey"
+				},
+				"dirs": [
+					"data",
+					"logs"
+				]
+			},
+			"macos": {
+				"paths": [
+					"/opt/homebrew/bin/valkey-server",
+					"/usr/local/bin/valkey-server"
+				],
+				"version_args": [
+					"--version"
+				],
+				"packages": {
+					"brew": "valkey"
+				},
+				"dirs": [
+					"data",
+					"logs"
+				]
+			}
+		},
+		"versions": [
+			{
+				"version": "9.2.2",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://github.com/valkey-windows/valkey-windows/releases/download/9.2.2/Valkey-9.2.2-Windows-x64-msys2.zip",
+						"sha256": "d03a1078e79b821eac65b4232a2f97c213779f0a6a5437b96bd8fd2b3b946af9"
+					}
+				}
+			}
+		],
+		"upstream": [
+			{
+				"url": "https://github.com/valkey-windows/valkey-windows/releases.atom",
+				"pattern": "releases/tag/{version}\"",
+				"os": [
+					"windows"
+				],
+				"branch_parts": 1
+			}
+		]
+	},
+	"mailpit": {
+		"default": "1.35.1",
+		"versions": [
+			{
+				"version": "1.35.1",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-windows-amd64.zip",
+						"sha256": "9d2c3cff5066130b4ec441a6d4e8bc53bc291ad9eaaab640ae120f912d708d27"
+					},
+					"linux-x86_64": {
+						"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-linux-amd64.tar.gz",
+						"sha256": "f4c0d62fcb32faa9747037990dc7667a255224055c9ed482511448fd85e94e20"
+					},
+					"linux-aarch64": {
+						"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-linux-arm64.tar.gz",
+						"sha256": "50d1fbf5d9bb63c0eb283ec6061ae3bbe22ad37ec18115687303355514730874"
+					},
+					"macos-x86_64": {
+						"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-darwin-amd64.tar.gz",
+						"sha256": "53ef44158d9219f17f6373f7f5abee0febe65f1affecff3808b2390e7932484b"
+					},
+					"macos-aarch64": {
+						"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-darwin-arm64.tar.gz",
+						"sha256": "b4a10f859ceaef30f19aa320571a4ea0c885d127e67dcede2bb4da66dd15443a"
+					}
+				}
+			}
+		],
+		"upstream": [
+			{
+				"url": "https://github.com/axllent/mailpit/releases.atom",
+				"pattern": "releases/tag/v{version}\"",
+				"branch_parts": 1
+			}
+		]
+	}
+}

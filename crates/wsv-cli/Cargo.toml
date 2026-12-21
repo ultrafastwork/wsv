@@ -1,0 +1,30 @@
+[package]
+name = "wsv-cli"
+description = "wsv: manage a local Nginx, PHP and MySQL stack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "wsv"
+path = "src/main.rs"
+
+[dependencies]
+wsv-core.workspace = true
+anstream.workspace = true
+anstyle.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+indicatif.workspace = true
+inquire.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
+
+[lints]
+workspace = true
