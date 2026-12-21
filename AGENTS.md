@@ -14,19 +14,18 @@
 ### Tech Stack
 - **Language**: Rust (stable; `rust-toolchain.toml`), Cargo workspace
 - **CLI**: `clap` 4 (derive) + `clap_complete`, `inquire` (prompts), `indicatif` (progress), `anstream`/`anstyle` (colors), `comfy-table`
-- **GUI**: NSH 0.6 (native Win32/Direct2D)
+- **GUI**: NSH 0.10 (native Win32/Direct2D), `nsh-updater` for self-update
 - **Core**: `ureq` 3 (HTTP), `sha2`, `zip`, `serde`/`serde_json`, `keyring-core` + `windows-native-keyring-store`, `windows-sys` (Win32)
 
 ### Installed Commands
 
-`wsv` and `wsv-gui` are installed into `%USERPROFILE%\.cargo\bin` with `cargo install`. A Start Menu shortcut (`wsv`) launches `wsv-gui`.
+Users install the signed release into `%LOCALAPPDATA%\Programs\wsv` (`scripts/install.ps1`; on `PATH`, Start Menu shortcut `wsv`), and `wsv-gui` updates itself from the GitHub releases of `ultrafastwork/wsv` (Settings > Updates). The user's own laptop runs that release install too (since v0.2.0; the old `cargo install` copies were removed). To try changes, run the builds in `D:\cargo-target` or publish a release; the updater replaces only a folder that holds `.wsv-app`.
 
 ```pwsh
-cargo install --path crates/wsv-cli --locked --target-dir D:/cargo-target   # reinstall the CLI after changes
-cargo install --path crates/wsv-gui --locked --target-dir D:/cargo-target   # reinstall the desktop app (close it first)
+irm https://raw.githubusercontent.com/ultrafastwork/wsv/main/scripts/install.ps1 | iex   # install or repair the latest release
 ```
 
-Ask the user before reinstalling over their global binaries: a running `wsv-gui` or PHP watchdog copy may hold them.
+Ask the user before replacing their installed binaries: a running `wsv-gui` or PHP watchdog copy may hold them.
 
 ### Core Commands
 
@@ -42,6 +41,7 @@ wsv site list|info|create|delete     # Sites
 wsv config mysql-password [--delete] # MySQL root password in Credential Manager
 wsv config document-root [<folder>|--reset]   # where new sites go (DOCUMENT_ROOT in wsv's .env)
 wsv supervisor status|start|stop|restart|enable|disable|config   # wsvd, keeps started services running
+wsv stack outdated [stack]           # newer releases: in the catalog (installable) and upstream
 wsv completions <pwsh|bash|zsh|fish>
 ```
 
@@ -81,6 +81,10 @@ crates/wsv-cli/         # binary `wsv`: clap + output formatting only
 crates/wsv-gui/         # binary `wsv-gui`: NSH desktop app (backend.rs = the core behind a trait,
                         #   store.rs = state/jobs, pages/, ui/ = styled controls, tray.rs, tests/app.rs)
 scripts/bench.ps1       # hyperfine benchmarks (pwsh)
+scripts/update-catalog.ps1   # bump catalog/stacks.json to the upstreams' newest releases (sha256 published or computed)
+scripts/release.ps1     # build, pack, sign (latest.json) and publish a GitHub release
+scripts/install.ps1     # users: install the latest release into %LOCALAPPDATA%\Programs\wsv
+LICENSE.md              # FSL-1.1-ALv2 (fair source; Apache 2.0 after two years)
 ```
 
 ### Commands
@@ -105,7 +109,8 @@ pwsh scripts/bench.ps1                     # needs hyperfine (scoop install hype
 - **Cross-platform:** the CLI and core build for Windows, Linux (Phase 7b-1) and macOS (7b-2). `wsv-gui` is Windows-only (`cfg(target_os = "windows")`) **on purpose**: the GUI for Linux/macOS (Phase 7c) is deferred because the user only uses a Windows laptop now; don't start it unless asked. Unix paths are per-user XDG; PHP runs as php-fpm on Unix. Test Linux in WSL with the musl build; the WSL user's distro nginx/redis are disabled for that. macOS can only be compile-checked here; the user tests on a Mac. On macOS the Nginx master runs as root through `platform::root_command` (only root may listen on 127.0.0.1:80), sites also get `::1` hosts entries, and other users' sockets are invisible (`process::listeners` probes service ports instead).
 - **Quality gates before calling anything done:** fmt check, clippy `-D warnings`, tests, real command runs, benchmarks.
 - **No `tokio` or other async runtime in the CLI path.** Parallel work uses `std::thread::scope`. (NSH runs tokio inside `wsv-gui` only; `cargo tree -p wsv-cli -i tokio` must stay empty.)
-- **GUI (`wsv-gui`, NSH 0.6):** NSH crates with `default-features = false` (the defaults add QuickJS, WebView2, wgpu, editors). It calls only `wsv-core`, through `backend::Backend`; blocking core calls run in `blocking(..)`, and the store's tasks run under the root's owner so a job outlives the button that started it. Look APIs up in the NSH crate source, never by analogy. Test the UI headless with a fake backend (`crates/wsv-gui/tests/app.rs`); drive the real window through Windows UI Automation (test ids are AutomationIds). Image only the wsv window itself (`PrintWindow`), never the screen.
+- **GUI window model (NSH ≥ 0.7):** the root (`App`) is an invisible app host: the store, poll and tray live there; the UI lives in `window().id("main")…content(shell)` (`lib.rs::main_window`). `current_window()`/`title_bar()` work only inside that content. Quit mode is `Explicit` (the app lives in the tray), closing hides the window, and a second launch (`on_reopen`) and the tray call `MainWindow::show`. `--hidden` starts with the window not opened yet.
+- **GUI (`wsv-gui`, NSH 0.10):** NSH crates with `default-features = false` (the defaults add QuickJS, WebView2, wgpu, editors). It calls only `wsv-core`, through `backend::Backend`; blocking core calls run in `blocking(..)`, and the store's tasks run under the root's owner so a job outlives the button that started it. Look APIs up in the NSH crate source, never by analogy. Test the UI headless with a fake backend (`crates/wsv-gui/tests/app.rs`); drive the real window through Windows UI Automation (test ids are AutomationIds). Image only the wsv window itself (`PrintWindow`), never the screen.
 - **Internal commands** (`php-watchdog`, `hosts-helper`, `wsvd`): the core re-runs the current executable, which may be `wsv` or `wsv-gui`. Both call `wsv_core::internal::dispatch()` first in `main`; build and parse their arguments only in `wsv_core::internal`.
 - **Supervisor (wsvd):** clients act, wsvd keeps. Anything that starts, stops or restarts a service goes through `supervisor::control` (hold + want); anything else that takes a service down for a while (installs, `use`) holds it with `supervisor::hold`. Without a running wsvd both are no-ops. Test it with the sandbox's data folder (its own pipe); stop a sandbox wsvd at the end (`wsv supervisor stop` with the sandbox environment).
 - **Crates:** before adding a crate, check it had a release in the last ~6 months and use its newest version (majors included). Declare versions in `[workspace.dependencies]`.
@@ -115,7 +120,11 @@ pwsh scripts/bench.ps1                     # needs hyperfine (scoop install hype
 - **Output:** `--json` on every command (stable schema), `-v` adds detail, `-q` prints nothing except errors. Results go to stdout; progress and warnings go to stderr.
 - **Secrets never in child process arguments.** MySQL uses a temp option file plus stdin.
 - **Services are data:** everything about a service (names, env vars, folders, executables, ports, preserved files, logs) lives in its `ServiceDef` in `wsv-core/src/service/def.rs`. A simple service needs only a definition with a `RunSpec` (args template, health check, stop method, config template) plus a catalog entry; Nginx, PHP and MySQL keep custom code. Redis, Valkey and Mailpit are optional (`core: false`): "all" means the core services plus installed optional ones. Valkey is Redis's drop-in fork on the same port; Redis has `yields_to: Valkey`, so starting "all" (`service::startable`, CLI and GUI) skips Redis when Valkey is installed too.
-- **Catalog:** versions, URLs and checksums live in `catalog/stacks.json` (HTTPS only, sha256 = 64 lowercase hex). It is embedded at compile time, so a catalog change needs a rebuild and reinstall.
+- **Catalog:** versions, URLs and checksums live in `catalog/stacks.json` (HTTPS only, sha256 = 64 lowercase hex). It is embedded at compile time, so a catalog change needs a rebuild and a release. It is the trust anchor: nothing is installed that it doesn't list with its SHA-256, and nothing installs by itself (newer releases are shown; the user clicks Install or runs `wsv stack install`).
+- **Keeping stacks current:** each stack's `upstream` sources in the catalog (an HTTPS page and a `prefix{version}suffix` pattern; optional `os`, `branches`, `branch_parts`) feed `wsv stack outdated` and the Stack page's Versions card (`wsv-core/src/upstream.rs`). To bump the catalog, run `pwsh scripts/update-catalog.ps1` (`-DryRun` first; `-Stack a,b` to limit it; `-Add stack=version` for a new branch such as a MySQL LTS line). It takes the SHA-256 that upstream publishes (PHP's `releases.json`, GitHub asset digests), otherwise it downloads and hashes the build, and it saves after each bump. Policy: the newest patch of every listed branch, PHP 8.2+ on Windows, MySQL LTS lines only (8.4 the default; 9.7 to add), Nginx mainline, Redis/Valkey/Mailpit newest. Test new versions in the sandbox, then release.
+- **Releases and the updater:** bump `version` in `[workspace.package]` and commit, then run `pwsh scripts/release.ps1` (`-NoPublish` to try it first). It builds and packs `wsv-<ver>-windows-x86_64.zip` (`wsv\` plus `.wsv-app`), writes and signs `latest.json` (`nsh update-manifest`, Ed25519), verifies it against the app's own key, and publishes GitHub release `v<ver>` on `ultrafastwork/wsv`. The secret key lives only in `%USERPROFILE%\.wsv-release\wsv.secret` (or `$env:WSV_RELEASE_KEY`): never commit it, print it or pass it as an argument. Its public half is `assets/release-key.pub`, embedded in `wsv-gui`. `nsh-updater` is in `wsv-gui` only (`src/update.rs`), never in the CLI. An update swaps the whole install folder (a running `wsv.exe` is renamed aside) and restarts the app, which restarts an outdated wsvd at launch.
+- **Repositories:** `origin` is `ultrafastwork/wsv` (public, history since v0.2.0). `archive` is the private `contactjavas/wsv` with the full earlier history (local branch `archive/main`). Push to `origin` only.
+- **Crate pins:** `ureq` stays on the `~3.5` that `nsh-core` requires (one ureq in the tree); move it when NSH does.
 - **Live stack:** read-only commands and start/stop/restart may run against `C:/tools/*`. Test install, use, site create and site delete in `C:\tools\wsv-sandbox\` with `NGINX_PATH`/`PHP_PATH`/`MYSQL_PATH`/`REDIS_PATH`/`VALKEY_PATH`/`MAILPIT_PATH`/`*_CONFIG_PATH`/`DOCUMENT_ROOT`/`WSV_DATA_DIR` overrides (`C:\tools\wsv-sandbox\sandbox-env.ps1` sets them). Leave services in the state you found them. Stop PHP with the same build that started it if you test with `D:\cargo-target\release\wsv.exe` while the global `wsv` runs the watchdog.
 - Always use PowerShell 7 (`pwsh`), never Windows PowerShell (`powershell.exe`), in commands and anywhere code shells out.
 

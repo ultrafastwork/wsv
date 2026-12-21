@@ -15,5 +15,5 @@
 
 Waiting for user's instruction.
 
-Open from the last session (see `PROGRESS_HANDOFF_v0.2.0+63.md`): MySQL 8.4.13.1 and the 9.7 LTS line are not in the catalog yet (slow MySQL CDN), and the proposed AGENTS.md rules await the user's approval.
+Open from the last session (see `PROGRESS_HANDOFF_v0.2.0+63.md`): MySQL 8.4.13.1 and the 9.7 LTS line are not in the catalog yet (slow MySQL CDN).
 
