@@ -8,7 +8,7 @@ use wsv_core::site::SiteSummary;
 use wsv_core::supervisor::{Info, Level};
 use wsv_core::versions::{ActiveState, StackVersions};
 
-/// One service on the dashboard and in the tray.
+/// One service in the sidebar, on the Overview and in the tray.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Svc {
     pub kind: ServiceKind,
@@ -24,6 +24,10 @@ pub struct Svc {
     pub details: Vec<(String, String)>,
     /// The web interface (Mailpit).
     pub url: Option<String>,
+    /// The active version's folder.
+    pub path: String,
+    /// PHP: the pools of pinned versions (minor, e.g. "8.3") and their state.
+    pub pools: Vec<(String, State)>,
 }
 
 impl From<&ServiceStatus> for Svc {
@@ -82,6 +86,12 @@ impl From<&ServiceStatus> for Svc {
             issues,
             details,
             url: s.url.clone(),
+            path: wsv_core::fsutil::posix(&s.install_path),
+            pools: s
+                .pools
+                .iter()
+                .map(|p| (p.php.to_string(), p.state))
+                .collect(),
         }
     }
 }
@@ -91,7 +101,7 @@ impl Svc {
         self.state != State::Stopped
     }
 
-    /// On the dashboard, in the tray and in "all": Nginx, PHP and MySQL
+    /// In the tray and in "all": Nginx, PHP and MySQL
     /// always; Redis and Mailpit once installed (or running from an
     /// install that was removed underneath).
     pub fn shown(&self) -> bool {
@@ -131,6 +141,91 @@ impl Svc {
     }
 }
 
+/// Redis while Valkey is installed: it gives way to Valkey (same port).
+pub fn yields(svc: &Svc, services: &[Svc]) -> bool {
+    svc.kind == ServiceKind::Redis
+        && !svc.running()
+        && services
+            .iter()
+            .any(|s| s.kind == ServiceKind::Valkey && s.installed)
+}
+
+/// How much of the stack runs, as the sidebar and the Overview say it:
+/// running services of every service listed ("4 of 6").
+pub fn listed_tally(services: &[Svc]) -> (usize, usize) {
+    (
+        services.iter().filter(|s| s.running()).count(),
+        services.len(),
+    )
+}
+
+/// Whether a site can be reached, from the services that serve it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SiteState {
+    /// Nginx and its PHP run.
+    Serving,
+    /// Nginx is stopped.
+    Stopped,
+    /// Its PHP version is stopped ("8.2").
+    PhpStopped(String),
+    /// Its pinned PHP version is not installed.
+    PhpMissing(String),
+    /// Not known yet (no status).
+    Unknown,
+}
+
+impl SiteState {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Serving => "Serving".into(),
+            Self::Stopped => "Stopped".into(),
+            Self::PhpStopped(m) => format!("PHP {m} stopped"),
+            Self::PhpMissing(m) => format!("PHP {m} missing"),
+            Self::Unknown => "Checking…".into(),
+        }
+    }
+
+    /// A problem to fix, not only a stopped stack.
+    pub fn is_warning(&self) -> bool {
+        matches!(self, Self::PhpStopped(_) | Self::PhpMissing(_))
+    }
+}
+
+/// `site`'s state: Nginx's, then its PHP version's (a pinned version's pool,
+/// or PHP's own).
+pub fn site_state(site: &Site, services: &[Svc]) -> SiteState {
+    let find = |k| services.iter().find(|s| s.kind == k);
+    let (Some(nginx), Some(php)) = (find(ServiceKind::Nginx), find(ServiceKind::Php)) else {
+        return SiteState::Unknown;
+    };
+    if let Some(m) = &site.php
+        && site.php_version.is_none()
+    {
+        return SiteState::PhpMissing(m.clone());
+    }
+    if !nginx.running() {
+        return SiteState::Stopped;
+    }
+    let php_up = match &site.php {
+        Some(m) => match php.pools.iter().find(|(p, _)| p == m) {
+            Some((_, state)) => *state != State::Stopped,
+            None => php.running(),
+        },
+        None => php.running(),
+    };
+    if php_up {
+        SiteState::Serving
+    } else {
+        let minor = site.php.clone().unwrap_or_else(|| {
+            php.version
+                .as_deref()
+                .map(|v| v.split('.').take(2).collect::<Vec<_>>().join("."))
+                .unwrap_or_default()
+        });
+        SiteState::PhpStopped(minor)
+    }
+}
+
 /// How many of the shown services run (degraded counts: it is up), of how
 /// many shown.
 pub fn tally(services: &[Svc]) -> (usize, usize) {
@@ -142,7 +237,8 @@ pub fn tally(services: &[Svc]) -> (usize, usize) {
 /// The statuses as the screens show them, with what the supervisor says
 /// about each: kept running (a detail), or given up on (an issue).
 pub fn services(list: &[ServiceStatus], sup: Option<&Info>) -> Vec<Svc> {
-    list.iter()
+    let mut services: Vec<Svc> = list
+        .iter()
         .map(|s| {
             let mut svc = Svc::from(s);
             match sup.and_then(|i| i.watch(s.service)) {
@@ -157,7 +253,21 @@ pub fn services(list: &[ServiceStatus], sup: Option<&Info>) -> Vec<Svc> {
             }
             svc
         })
-        .collect()
+        .collect();
+    // Redis while Valkey runs: its port is Valkey's. That is the
+    // arrangement ("Valkey is used"), not a problem to show.
+    if services
+        .iter()
+        .any(|s| s.kind == ServiceKind::Valkey && s.running())
+    {
+        for svc in services
+            .iter_mut()
+            .filter(|s| s.kind == ServiceKind::Redis && !s.running())
+        {
+            svc.issues.retain(|i| !i.starts_with("Port "));
+        }
+    }
+    services
 }
 
 /// The supervisor on the Settings page.
@@ -226,7 +336,7 @@ impl From<&Info> for Sup {
     }
 }
 
-/// The dashboard's headline for a [`tally`].
+/// A headline for a [`tally`].
 pub fn tally_label((running, total): (usize, usize)) -> String {
     match (running, total) {
         (_, 0) => "Checking services…".into(),
@@ -619,6 +729,21 @@ mod tests {
     }
 
     #[test]
+    fn redis_giving_way_to_valkey_is_no_issue() {
+        let mut redis = status(ServiceKind::Redis, State::Stopped);
+        redis.foreign.clear();
+        redis.issues = vec!["Port 6379 is in use by valkey-server.exe".into()];
+        let mut valkey = status(ServiceKind::Valkey, State::Running);
+        valkey.foreign.clear();
+        let list = services(&[redis.clone(), valkey], None);
+        assert!(list[0].issues.is_empty());
+        assert!(yields(&list[0], &list));
+        // Without Valkey running, the port is a problem to show.
+        let list = services(&[redis], None);
+        assert_eq!(list[0].issues.len(), 1);
+    }
+
+    #[test]
     fn not_installed_label() {
         let mut s = status(ServiceKind::Php, State::Stopped);
         s.installed = false;
@@ -770,6 +895,56 @@ mod tests {
         assert_eq!(sup.events[0].1, "event 19", "newest first");
         let sup = Sup::from(&info(false));
         assert_eq!(sup.keeps, "Nginx, MySQL");
+    }
+
+    #[test]
+    fn site_states() {
+        let svc = |kind, state| {
+            let mut s = Svc::from(&status(kind, state));
+            s.pools = vec![("8.3".into(), State::Stopped)];
+            s
+        };
+        let site = |php: Option<&str>, version: Option<&str>| Site {
+            name: "blog".into(),
+            kind: "WordPress",
+            url: "http://blog.local".into(),
+            domain: "blog.local".into(),
+            https: false,
+            path: "C:/www/blog".into(),
+            keeps_folder: false,
+            missing: false,
+            php: php.map(str::to_owned),
+            php_version: version.map(str::to_owned),
+        };
+        let up = [
+            svc(ServiceKind::Nginx, State::Running),
+            svc(ServiceKind::Php, State::Running),
+        ];
+        assert_eq!(
+            site_state(&site(None, Some("8.4.1")), &up),
+            SiteState::Serving
+        );
+        assert_eq!(
+            site_state(&site(Some("8.3"), Some("8.3.9")), &up),
+            SiteState::PhpStopped("8.3".into())
+        );
+        assert_eq!(
+            site_state(&site(Some("8.2"), None), &up),
+            SiteState::PhpMissing("8.2".into())
+        );
+        let down = [
+            svc(ServiceKind::Nginx, State::Stopped),
+            svc(ServiceKind::Php, State::Running),
+        ];
+        assert_eq!(
+            site_state(&site(None, Some("8.4.1")), &down),
+            SiteState::Stopped
+        );
+        assert_eq!(site_state(&site(None, None), &[]), SiteState::Unknown);
+        assert_eq!(
+            SiteState::PhpStopped("8.2".into()).label(),
+            "PHP 8.2 stopped"
+        );
     }
 
     #[test]

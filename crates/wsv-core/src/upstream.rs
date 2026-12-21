@@ -1,5 +1,5 @@
 //! Are the stacks on their newest releases? `wsv stack outdated` and the
-//! GUI's Stack page compare three things per stack:
+//! GUI's service pages compare three things per stack:
 //!
 //! - the active install's version,
 //! - the newest release in this wsv's catalog (installable now, checksum

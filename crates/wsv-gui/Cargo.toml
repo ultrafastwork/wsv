@@ -1,6 +1,6 @@
 [package]
 name = "wsv-gui"
-description = "wsv desktop app (NSH): tray, dashboard, sites, stack, logs, settings."
+description = "wsv desktop app (NSH): tray, overview, services, sites, logs, settings."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

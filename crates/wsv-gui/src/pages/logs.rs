@@ -3,10 +3,10 @@
 //! timer goes with it).
 
 use crate::backend::{Backend, LOG_TAIL_LINES};
+use crate::shell::{self, header, page};
 use crate::store::store;
-use crate::ui::{
-    Variant, card, check, heading, ibtn, icon, icons, mono, segmented, tab, theme as colors, well,
-};
+use crate::ui::theme::{self as colors, size};
+use crate::ui::{Variant, check, ibtn, icons, mono, segmented, tab, well};
 use nsh_core::prelude::*;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -122,101 +122,100 @@ pub fn logs() -> impl IntoElement {
         }
     });
 
-    view()
-        .flex_1()
-        .gap_6()
-        .child(heading(
-            "Logs",
-            "The end of each log, read again every second while this page is open.",
-        ))
-        .child(
+    // Opened again from another service's Logs link: that service's logs.
+    effect(move || {
+        let k = store.focus.get();
+        if untracked(|| kind.get()) != Source::Service(k) {
+            kind.set(Source::Service(k));
+        }
+    });
+
+    page(
+        header(
             view()
                 .flex_row()
-                .flex_wrap()
                 .items_center()
-                .gap_4()
-                .child(
-                    segmented()
-                        .children(ServiceKind::ALL.map(|k| {
-                            let src = Source::Service(k);
-                            tab(k.stack_name(), move || kind.get() == src)
-                                .test_id(&format!("logs-{}", k.id()))
-                                .on_press(move || {
-                                    kind.set(src);
-                                    store.focus.set(k);
-                                })
-                        }))
-                        .child(
-                            tab("wsvd", move || kind.get() == Source::Supervisor)
-                                .test_id("logs-wsvd")
-                                .on_press(move || kind.set(Source::Supervisor)),
-                        ),
-                )
-                // The service's files, when it has more than one to choose.
-                .child(dynamic(move || {
-                    let list = files.get();
-                    if list.len() < 2 {
-                        return view().into_element();
-                    }
-                    segmented()
-                        .children(list.into_iter().enumerate().map(|(i, f)| {
-                            tab(f.name, move || selected.get() == i)
-                                .on_press(move || selected.set(i))
-                        }))
-                        .into_element()
+                .gap(px(10.0))
+                .child(shell::title("Logs"))
+                .child(when(shell::wide, move || {
+                    mono(move || {
+                        path()
+                            .map(|p| wsv_core::fsutil::posix(&p))
+                            .unwrap_or_default()
+                    })
+                    .number_of_lines(1)
+                    .min_w(px(0.0))
+                    .text_color(colors::TEXT_FAINT)
                 })),
-        )
-        .child(
-            card()
-                .flex_1()
-                .min_h(px(460.0))
-                .gap_3()
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(check("Follow", follow))
+                .child(
+                    ibtn(icons::OPEN, "Open file", Variant::Ghost).on_press(move || {
+                        if let Some(p) = untracked(path) {
+                            store.open_file(p);
+                        }
+                    }),
+                )
+                .child(
+                    ibtn(icons::FOLDER, "Show in folder", Variant::Secondary).on_press(move || {
+                        if let Some(p) = untracked(path) {
+                            store.show_in_folder(p);
+                        }
+                    }),
+                ),
+        ),
+        shell::body(
+            size::OVERVIEW_MAX,
+            view()
+                .gap(px(16.0))
                 .child(
                     view()
                         .flex_row()
                         .flex_wrap()
                         .items_center()
-                        .gap_3()
-                        .child(icon(icons::DOCUMENT, 14.0, colors::RING))
+                        .gap_4()
                         .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(160.0))
-                                .gap(px(2.0))
+                            segmented()
+                                .children(ServiceKind::ALL.map(|k| {
+                                    let src = Source::Service(k);
+                                    tab(k.stack_name(), move || kind.get() == src)
+                                        .test_id(&format!("logs-{}", k.id()))
+                                        .on_press(move || {
+                                            kind.set(src);
+                                            store.focus.set(k);
+                                        })
+                                }))
                                 .child(
-                                    mono(move || {
-                                        path()
-                                            .map(|p| wsv_core::fsutil::posix(&p))
-                                            .unwrap_or_default()
-                                    })
-                                    .number_of_lines(1),
-                                )
-                                .child(
-                                    text(move || shown.with(|s| s.info.clone()))
-                                        .text_xs()
-                                        .text_color(colors::TEXT_FAINT),
+                                    tab("wsvd", move || kind.get() == Source::Supervisor)
+                                        .test_id("logs-wsvd")
+                                        .on_press(move || kind.set(Source::Supervisor)),
                                 ),
                         )
-                        .child(check("Follow", follow))
-                        .child(ibtn(icons::OPEN, "Open file", Variant::Secondary).on_press(
-                            move || {
-                                if let Some(p) = untracked(path) {
-                                    store.open_file(p);
-                                }
-                            },
-                        ))
+                        // The service's files, when it has more than one to choose.
+                        .child(dynamic(move || {
+                            let list = files.get();
+                            if list.len() < 2 {
+                                return view().into_element();
+                            }
+                            segmented()
+                                .children(list.into_iter().enumerate().map(|(i, f)| {
+                                    tab(f.name, move || selected.get() == i)
+                                        .on_press(move || selected.set(i))
+                                }))
+                                .into_element()
+                        }))
+                        .child(view().flex_1())
                         .child(
-                            ibtn(icons::FOLDER, "Show in folder", Variant::Secondary).on_press(
-                                move || {
-                                    if let Some(p) = untracked(path) {
-                                        store.show_in_folder(p);
-                                    }
-                                },
-                            ),
+                            text(move || shown.with(|s| s.info.clone()))
+                                .text_size(px(12.0))
+                                .text_color(colors::TEXT_FAINT),
                         ),
                 )
                 .child(
-                    well().flex_1().p_0().child(
+                    well().h(px(560.0)).p_0().child(
                         scroll().flex_1().element_ref(&scroller).child(
                             view().p_4().child(
                                 mono(move || shown.with(|s| s.text.clone()))
@@ -227,9 +226,9 @@ pub fn logs() -> impl IntoElement {
                         ),
                     ),
                 ),
-        )
+        ),
+    )
 }
-
 fn read_tail(backend: &dyn Backend, path: PathBuf) -> Shown {
     match backend.tail(&path) {
         Ok(t) => Shown {

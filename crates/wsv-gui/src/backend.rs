@@ -184,7 +184,7 @@ pub trait Backend: Send + Sync + 'static {
     fn locations(&self) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// The files and folders that configure a service, for the Stack page.
+    /// The files and folders that configure a service, for its page.
     fn config_files(&self, _kind: ServiceKind) -> Vec<ConfigEntry> {
         Vec::new()
     }
@@ -222,6 +222,13 @@ pub trait Backend: Send + Sync + 'static {
     /// A site's paths, database, Nginx config and WordPress version.
     fn site_info(&self, name: &str) -> Result<SiteDetails, Error> {
         Err(Error::new(format!("No details for {name} here.")))
+    }
+    /// Open a folder in VS Code (its `code` command, from the PATH).
+    fn open_in_editor(&self, path: &Path) -> Result<(), Error> {
+        Err(Error::new(format!(
+            "Can't open {} in an editor here.",
+            path.display()
+        )))
     }
     fn act(&self, kind: ServiceKind, action: Action, r: &dyn Reporter) -> Result<Done, Error>;
     /// `nginx -t`: its output, or an error carrying it.
@@ -345,7 +352,7 @@ impl Core {
         *self.cfg.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(Config::load());
     }
 
-    /// Parsed on first use only: the dashboard never needs it.
+    /// Parsed on first use only: the Overview never needs it.
     fn catalog(&self) -> Result<&Catalog, Error> {
         self.catalog
             .get_or_init(Catalog::embedded)
@@ -358,7 +365,7 @@ impl Core {
             Some(pw) => Ok(pw.to_owned()),
             None => secrets::mysql_root_password(&self.cfg()).ok_or_else(|| {
                 Error::new("The MySQL root password is needed.")
-                    .hint("Enter it on the Sites page, or store it on the Stack page (MySQL)")
+                    .hint("Enter it on the site's page, or store it on MySQL's page")
             }),
         }
     }
@@ -537,6 +544,30 @@ impl Backend for Core {
 
     fn site_info(&self, name: &str) -> Result<SiteDetails, Error> {
         site::info(&self.cfg(), name)
+    }
+
+    fn open_in_editor(&self, path: &Path) -> Result<(), Error> {
+        // VS Code's command is a batch file on the PATH (`code.cmd`); Rust
+        // quotes the folder for cmd.exe when it runs one.
+        let code = std::env::var_os("PATH")
+            .iter()
+            .flat_map(std::env::split_paths)
+            .map(|dir| dir.join("code.cmd"))
+            .find(|p| p.is_file())
+            .ok_or_else(|| {
+                Error::new("VS Code's `code` command isn't on the PATH.").hint(
+                    "In VS Code: Ctrl+Shift+P, \"Shell Command: Install 'code' command in PATH\"",
+                )
+            })?;
+        let mut cmd = std::process::Command::new(code);
+        cmd.arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        wsv_core::platform::hide_window(&mut cmd)
+            .spawn()
+            .map(drop)
+            .map_err(|e| Error::new(format!("Could not start VS Code: {e}")))
     }
 
     fn act(&self, kind: ServiceKind, action: Action, r: &dyn Reporter) -> Result<Done, Error> {

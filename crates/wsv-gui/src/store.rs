@@ -1,23 +1,29 @@
-//! The app's state, owned by the root: service status (polled), the job
-//! running (one at a time: services depend on each other), and the notices
-//! the user hasn't dismissed. Views read the signals and call the methods;
-//! nothing else writes them.
+//! The app's state, owned by the root: what is selected, service status
+//! (polled or pushed), the sites, the job running (one at a time: services
+//! depend on each other), the toasts the user hasn't dismissed and the
+//! recent activity. Views read the signals and call the methods; nothing
+//! else writes them.
 
 use crate::backend::{Action, Backend, Done, JobReporter};
-use crate::model::{self, Svc};
+use crate::model::{self, Site, Svc};
 use crate::update::{Found, Offer};
 use nsh_core::prelude::*;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use wsv_core::settings::Settings;
+use wsv_core::site::PhpChoice;
 use wsv_core::supervisor::{Info, Update};
 use wsv_core::{Error, ServiceKind};
 
 /// How often the job's progress is copied to the screen.
 const PROGRESS_EVERY: Duration = Duration::from_millis(150);
-/// Success notices go away by themselves after this.
-const NOTICE_LIFETIME: Duration = Duration::from_secs(8);
+/// Success toasts go away by themselves after this.
+pub const TOAST_LIFETIME: Duration = Duration::from_secs(4);
+/// Toasts shown at once; older ones go (their results stay in Activity).
+const TOASTS_SHOWN: usize = 3;
+/// Activity entries kept.
+const ACTIVITY_KEPT: usize = 30;
 
 /// Backends by key. A root's props must be plain values (components can be
 /// exported to TSX), so the app gets the key of its backend, not the
@@ -39,12 +45,24 @@ fn registered(key: u32) -> Arc<dyn Backend> {
         .expect("the backend was registered before the app started")
 }
 
+/// What a job acts on: its row or button shows it busy.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Subject {
+    #[default]
+    None,
+    /// Every service (Start all, Stop all, Install the stack).
+    All,
+    Service(ServiceKind),
+    Site(String),
+}
+
 /// A job in progress, as the screen shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobView {
     pub title: String,
     pub step: String,
     pub fraction: Option<f32>,
+    pub subject: Subject,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +72,32 @@ pub enum Tone {
     Error,
 }
 
+/// What a toast offers to do about its error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remedy {
+    /// Run the action again.
+    Retry(ServiceKind, Action),
+    /// Open the service's logs.
+    Logs(ServiceKind),
+}
+
+impl Remedy {
+    pub fn label(self) -> String {
+        match self {
+            Self::Retry(_, a) => format!("{} again", a.label()),
+            Self::Logs(k) => format!("{} logs", k.stack_name()),
+        }
+    }
+
+    pub fn id(self) -> String {
+        match self {
+            Self::Retry(k, _) => format!("retry-{}", k.id()),
+            Self::Logs(k) => format!("logs-{}", k.id()),
+        }
+    }
+}
+
+/// A result shown as a toast (the bottom right of the window).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
     pub id: u64,
@@ -62,37 +106,53 @@ pub struct Notice {
     pub notes: Vec<String>,
     /// How to fix it, for errors.
     pub hint: Option<String>,
+    /// Up to two things to do about it.
+    pub remedies: Vec<Remedy>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// One line of the Overview's Activity: a job's result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Activity {
+    pub at: SystemTime,
+    pub tone: Tone,
+    pub message: String,
+}
+
+/// What the content area shows: the Overview, an object (a service, a
+/// site), the new-site form, or the logs and settings.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Page {
     #[default]
-    Dashboard,
-    Sites,
-    /// Each service on its own: state, settings, config files, versions.
-    Stack,
+    Overview,
+    /// One service: its state, settings, config files and versions.
+    Service(ServiceKind),
+    /// One site: its details, PHP, HTTPS and what serves it.
+    Site(String),
+    /// The form that creates a site.
+    NewSite,
     Logs,
-    /// wsv itself: the supervisor, the local CA, its folders.
+    /// wsv itself: updates, the supervisor, the local CA, its folders.
     Settings,
 }
 
-impl Page {
-    pub const ALL: [Self; 5] = [
-        Self::Dashboard,
-        Self::Sites,
-        Self::Stack,
-        Self::Logs,
-        Self::Settings,
-    ];
+/// The sites, as last read (the sidebar and the Overview share them).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sites {
+    /// Read at least once.
+    pub loaded: bool,
+    /// The document root.
+    pub root: String,
+    pub list: Vec<Site>,
+    /// A MySQL root password is configured (stored or in the environment).
+    pub has_password: bool,
+    /// The installed PHP versions a site can be pinned to, newest first.
+    pub php: Vec<PhpChoice>,
+    pub error: Option<String>,
+}
 
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Dashboard => "Dashboard",
-            Self::Sites => "Sites",
-            Self::Stack => "Stack",
-            Self::Logs => "Logs",
-            Self::Settings => "Settings",
-        }
+impl Sites {
+    pub fn get(&self, name: &str) -> Option<&Site> {
+        self.list.iter().find(|s| s.name == name)
     }
 }
 
@@ -114,15 +174,23 @@ pub struct Store {
     owner: Owner,
     backend: Stored<Arc<dyn Backend>>,
     pub page: Signal<Page>,
-    /// The service the Stack page shows (and the Logs page opens on).
+    /// The service the Logs page opens on (the one last opened).
     pub focus: Signal<ServiceKind>,
     /// The last status of every service (shown or not), in
     /// [`ServiceKind::ALL`] order; empty until the first.
     pub services: Signal<Vec<Svc>>,
     /// Why the last status failed, if it did.
     pub status_error: Signal<Option<String>>,
+    pub sites: Signal<Sites>,
+    /// The MySQL root password given for this session (none configured).
+    pub root_password: Signal<Option<String>>,
+    /// Store the given password in the Credential Manager.
+    pub remember_password: Signal<bool>,
     pub job: Signal<Option<JobView>>,
+    /// The toasts.
     pub notices: Signal<Vec<Notice>>,
+    /// The results of jobs, newest last.
+    pub activity: Signal<Vec<Activity>>,
     /// Bumped when a job ends, so screens showing what it changed reload.
     pub changes: Signal<u64>,
     /// The supervisor, as last pushed or asked; `None`: not running.
@@ -146,12 +214,19 @@ impl Store {
         Self {
             owner: Owner::current(),
             backend: stored(registered(key)),
-            page: signal(Page::Dashboard),
+            page: signal(Page::Overview),
             focus: signal(ServiceKind::Nginx),
             services: signal(Vec::new()),
             status_error: signal(None),
+            sites: signal(Sites {
+                has_password: true,
+                ..Sites::default()
+            }),
+            root_password: signal(None),
+            remember_password: signal(true),
             job: signal(None),
             notices: signal(Vec::new()),
+            activity: signal(Vec::new()),
             changes: signal(0),
             supervisor: signal(None),
             pushed: signal(false),
@@ -167,19 +242,45 @@ impl Store {
         self.backend.get()
     }
 
-    /// Open `page` on `kind`'s part of it (Stack, Logs).
-    pub fn show(self, page: Page, kind: ServiceKind) {
+    /// Show `page`.
+    pub fn open(self, page: Page) {
+        if let Page::Service(kind) = page {
+            self.focus.set(kind);
+        }
+        if untracked(|| self.page.get()) != page {
+            self.page.set(page);
+        }
+    }
+
+    /// The Logs page, on `kind`'s logs.
+    pub fn open_logs(self, kind: ServiceKind) {
         self.focus.set(kind);
-        self.page.set(page);
+        self.open(Page::Logs);
     }
 
     pub fn busy(&self) -> bool {
         self.job.with(Option::is_some)
     }
 
+    /// A job runs on `subject`.
+    pub fn busy_on(&self, subject: &Subject) -> bool {
+        self.job
+            .with(|j| j.as_ref().is_some_and(|j| j.subject == *subject))
+    }
+
     pub fn service(&self, kind: ServiceKind) -> Option<Svc> {
         self.services
             .with(|list| list.iter().find(|s| s.kind == kind).cloned())
+    }
+
+    /// The site named `name`, as last read.
+    pub fn site(&self, name: &str) -> Option<Site> {
+        self.sites.with(|s| s.get(name).cloned())
+    }
+
+    /// The MySQL root password is needed and none was given.
+    pub fn needs_password(&self) -> bool {
+        !self.sites.with(|s| s.has_password) && self.root_password.with(Option::is_none)
     }
 
     /// Ask for the services' status, unless a request is still out.
@@ -200,6 +301,53 @@ impl Store {
                     }
                     Ok(Err(e)) => self.status_error.set(Some(e.message)),
                     Err(e) => self.status_error.set(Some(e.to_string())),
+                }
+            })
+        });
+    }
+
+    /// Read the sites (and whether a root password and which PHP versions
+    /// there are) again.
+    pub fn load_sites(self) {
+        let backend = self.backend();
+        self.in_root(|| {
+            spawn(async move {
+                let result = blocking(move || {
+                    let sites = backend.sites();
+                    (sites, backend.has_root_password(), backend.php_versions())
+                })
+                .await;
+                let next = match result {
+                    Ok((Ok((root, list)), has_password, php)) => Sites {
+                        loaded: true,
+                        root,
+                        list: list.iter().map(Site::from).collect(),
+                        has_password,
+                        php,
+                        error: None,
+                    },
+                    Ok((Err(e), has_password, php)) => Sites {
+                        loaded: true,
+                        has_password,
+                        php,
+                        error: Some(e.message),
+                        ..Sites::default()
+                    },
+                    Err(e) => Sites {
+                        loaded: true,
+                        has_password: true,
+                        error: Some(e.to_string()),
+                        ..Sites::default()
+                    },
+                };
+                if untracked(|| self.sites.get()) != next {
+                    self.sites.set(next);
+                }
+                // A site that went away: back to the Overview.
+                if let Page::Site(name) = untracked(|| self.page.get())
+                    && untracked(|| self.site(&name)).is_none()
+                {
+                    self.page.set(Page::Overview);
                 }
             })
         });
@@ -305,6 +453,7 @@ impl Store {
     pub fn install_update(self, offer: Offer) {
         let title = format!("Update wsv to {}", offer.version);
         self.run_job_then(
+            Subject::None,
             title,
             move |b, r| b.install_update(&offer, r),
             nsh_core::element::desktop::restart,
@@ -369,31 +518,59 @@ impl Store {
     }
 
     /// Run `work` on a worker thread as the one job, showing its progress,
-    /// then a notice with its result. Does nothing while another job runs
+    /// then a toast with its result. Does nothing while another job runs
     /// (the buttons that start jobs are disabled then).
     pub fn run_job(
         self,
         title: impl Into<String>,
         work: impl FnOnce(&dyn Backend, &JobReporter) -> Result<Done, Error> + Send + 'static,
     ) {
-        self.run_job_then(title, work, || {});
+        self.run_job_then(Subject::None, title, work, || {});
     }
 
-    /// [`Store::run_job`], then `then` if the job succeeded.
+    /// [`Store::run_job`] on `subject` (its row shows it busy).
+    pub fn run_job_on(
+        self,
+        subject: Subject,
+        title: impl Into<String>,
+        work: impl FnOnce(&dyn Backend, &JobReporter) -> Result<Done, Error> + Send + 'static,
+    ) {
+        self.run_job_then(subject, title, work, || {});
+    }
+
+    /// [`Store::run_job_on`], then `then` if the job succeeded.
     pub fn run_job_then(
         self,
+        subject: Subject,
         title: impl Into<String>,
+        work: impl FnOnce(&dyn Backend, &JobReporter) -> Result<Done, Error> + Send + 'static,
+        then: impl FnOnce() + 'static,
+    ) {
+        // A service's failure offers its logs.
+        let remedies = match subject {
+            Subject::Service(kind) => vec![Remedy::Logs(kind)],
+            _ => Vec::new(),
+        };
+        self.run(subject, remedies, title.into(), work, then);
+    }
+
+    /// The one job runner: a failure's toast offers `remedies`.
+    fn run(
+        self,
+        subject: Subject,
+        remedies: Vec<Remedy>,
+        title: String,
         work: impl FnOnce(&dyn Backend, &JobReporter) -> Result<Done, Error> + Send + 'static,
         then: impl FnOnce() + 'static,
     ) {
         if self.busy() {
             return;
         }
-        let title = title.into();
         self.job.set(Some(JobView {
             title,
             step: String::new(),
             fraction: None,
+            subject,
         }));
         let reporter = JobReporter::default();
         let shown = reporter.clone();
@@ -417,23 +594,35 @@ impl Store {
                 ticker.cancel();
                 let warnings = reporter.snapshot().warnings;
                 self.job.set(None);
+                // Every result also goes into Activity.
+                let (tone, line) = match &result {
+                    Ok(Ok(done)) => (Tone::Success, done.message.clone()),
+                    Ok(Err(e)) => (Tone::Error, e.message.clone()),
+                    Err(e) => (Tone::Error, format!("The job failed: {e}")),
+                };
+                self.log_activity(tone, line);
                 match result {
                     Ok(Ok(done)) => {
                         let mut notes = done.notes;
                         notes.extend(warnings);
-                        let id = self.push_notice(Tone::Success, done.message, notes, None);
+                        let id =
+                            self.push_notice(Tone::Success, done.message, notes, None, Vec::new());
                         if !done.keep {
                             self.dismiss_later(id);
                         }
                         then();
                     }
-                    Ok(Err(e)) => self.notify(Tone::Error, e.message, warnings, e.hint),
+                    Ok(Err(e)) => {
+                        self.push_notice(Tone::Error, e.message, warnings, e.hint, remedies);
+                    }
                     Err(e) => {
-                        self.notify(Tone::Error, format!("The job failed: {e}"), warnings, None)
+                        let message = format!("The job failed: {e}");
+                        self.push_notice(Tone::Error, message, warnings, None, remedies);
                     }
                 }
                 self.changes.update(|n| *n += 1);
                 self.refresh();
+                self.load_sites();
                 // A job may have started (or stopped) the supervisor.
                 self.watch();
                 self.poll_supervisor();
@@ -441,16 +630,26 @@ impl Store {
         });
     }
 
-    /// Start, stop or restart one service.
+    /// Start, stop or restart one service. A failed start offers to try
+    /// again, and the service's logs.
     pub fn act(self, kind: ServiceKind, action: Action) {
         let title = format!("{} {}", action.label(), kind.display_name());
-        self.run_job(title, move |b, r| b.act(kind, action, r));
+        let remedies = if action == Action::Stop {
+            vec![Remedy::Logs(kind)]
+        } else {
+            vec![Remedy::Retry(kind, action), Remedy::Logs(kind)]
+        };
+        self.run(
+            Subject::Service(kind),
+            remedies,
+            title,
+            move |b, r| b.act(kind, action, r),
+            || {},
+        );
     }
-
-    /// Start or stop every shown service ([`Svc::shown`]: the core ones and
-    /// installed optional ones), in dependency order. A failure doesn't stop
-    /// the rest; the notice lists each result.
-    pub fn act_all(self, action: Action) {
+    /// The services "all" means: the shown ones ([`Svc::shown`]: the core
+    /// ones and installed optional ones), in dependency order for `action`.
+    fn all_for(self, action: Action) -> Vec<ServiceKind> {
         let order = match action {
             Action::Stop => ServiceKind::STOP_ORDER,
             _ => ServiceKind::START_ORDER,
@@ -470,12 +669,32 @@ impl Store {
             })
             .collect();
         // Redis and Valkey share a port: start only one of them.
-        let order = match action {
+        match action {
             Action::Stop => order,
             _ => wsv_core::service::startable(&order),
-        };
+        }
+    }
+
+    /// Something "Start all" would start is stopped.
+    pub fn any_to_start(self) -> bool {
+        let order = self.all_for(Action::Start);
+        self.services.with(|list| {
+            list.iter()
+                .any(|s| order.contains(&s.kind) && s.installed && !s.running())
+        })
+    }
+
+    /// Something runs.
+    pub fn any_running(self) -> bool {
+        self.services.with(|list| list.iter().any(Svc::running))
+    }
+
+    /// Start or stop every shown service, in dependency order. A failure
+    /// doesn't stop the rest; the toast lists each result.
+    pub fn act_all(self, action: Action) {
+        let order = self.all_for(action);
         let title = format!("{} all services", action.label());
-        self.run_job(title, move |b, r| {
+        self.run_job_on(Subject::All, title, move |b, r| {
             let mut lines = Vec::new();
             let mut failed = Vec::new();
             for kind in order {
@@ -504,25 +723,51 @@ impl Store {
         });
     }
 
-    /// Show a notice; a success goes away by itself after a while.
+    /// Install the newest catalog release of Nginx, PHP and MySQL (what
+    /// `wsv stack install` does), for a machine with nothing installed.
+    pub fn install_stack(self) {
+        self.run_job_on(Subject::All, "Install the stack", |b, r| {
+            let versions = b.versions()?;
+            let mut done = Vec::new();
+            for kind in [ServiceKind::Nginx, ServiceKind::Php, ServiceKind::Mysql] {
+                let Some(v) = versions
+                    .iter()
+                    .find(|s| s.stack == kind)
+                    .and_then(|s| s.versions.iter().find(|v| v.in_catalog))
+                else {
+                    continue;
+                };
+                done.push(b.install(kind, &v.version, r)?.message);
+            }
+            Ok(Done {
+                message: "The stack is installed.".into(),
+                notes: done,
+                keep: false,
+            })
+        });
+    }
+
+    /// Show a toast; a success goes away by itself after a while.
     pub fn notify(self, tone: Tone, message: String, notes: Vec<String>, hint: Option<String>) {
-        let id = self.push_notice(tone, message, notes, hint);
+        let id = self.push_notice(tone, message, notes, hint, Vec::new());
         if tone == Tone::Success {
             self.dismiss_later(id);
         }
     }
 
     fn dismiss_later(self, id: u64) {
-        self.in_root(|| set_timeout(NOTICE_LIFETIME, move || self.dismiss(id)));
+        self.in_root(|| set_timeout(TOAST_LIFETIME, move || self.dismiss(id)));
     }
 
-    /// Add a notice that stays until dismissed; returns its id.
+    /// Add a toast that stays until dismissed, and its line in Activity;
+    /// returns its id.
     fn push_notice(
         self,
         tone: Tone,
         message: String,
         notes: Vec<String>,
         hint: Option<String>,
+        remedies: Vec<Remedy>,
     ) -> u64 {
         let id = self.next_notice.with(|n| {
             *n += 1;
@@ -535,12 +780,34 @@ impl Store {
                 message,
                 notes,
                 hint,
+                remedies,
             });
-            // The newest few; older ones scroll away with no way to read them.
-            let excess = list.len().saturating_sub(4);
+            let excess = list.len().saturating_sub(TOASTS_SHOWN);
             list.drain(..excess);
         });
         id
+    }
+
+    /// A line in Activity (its first line only).
+    pub fn log_activity(self, tone: Tone, message: String) {
+        self.activity.update(|list| {
+            list.push(Activity {
+                at: SystemTime::now(),
+                tone,
+                message: message.lines().next().unwrap_or_default().to_owned(),
+            });
+            let excess = list.len().saturating_sub(ACTIVITY_KEPT);
+            list.drain(..excess);
+        });
+    }
+
+    /// Do what a toast offers.
+    pub fn remedy(self, id: u64, remedy: Remedy) {
+        self.dismiss(id);
+        match remedy {
+            Remedy::Retry(kind, action) => self.act(kind, action),
+            Remedy::Logs(kind) => self.open_logs(kind),
+        }
     }
 
     /// Open a file or folder with its default app.
@@ -581,6 +848,27 @@ impl Store {
                 }
             })
         });
+    }
+
+    /// Open a folder in VS Code.
+    pub fn open_in_editor(self, path: PathBuf) {
+        let backend = self.backend();
+        self.in_root(|| {
+            spawn(async move {
+                let p = path.clone();
+                match blocking(move || backend.open_in_editor(&p)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => self.notify(Tone::Error, e.message, Vec::new(), e.hint),
+                    Err(e) => self.notify(Tone::Error, e.to_string(), Vec::new(), None),
+                }
+            })
+        });
+    }
+
+    /// Put `text` on the clipboard, with a quiet confirmation.
+    pub fn copy(self, text: String, what: &str) {
+        drop(set_clipboard_text(text));
+        self.notify(Tone::Success, format!("{what} copied."), Vec::new(), None);
     }
 
     pub fn dismiss(self, id: u64) {

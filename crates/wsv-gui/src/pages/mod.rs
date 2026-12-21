@@ -1,13 +1,15 @@
 //! One module per screen.
 
-mod dashboard;
 mod logs;
+mod overview;
+mod service;
 mod settings;
+mod site;
 mod sites;
-mod stack;
 
-pub use dashboard::dashboard;
 pub use logs::logs;
+pub use overview::overview;
+pub use service::service;
 pub use settings::settings;
-pub use sites::sites;
-pub use stack::stack;
+pub use site::site;
+pub use sites::new_site;

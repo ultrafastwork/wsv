@@ -1,5 +1,5 @@
-//! wsv's desktop app (NSH, native Win32 on Windows): a dashboard of the
-//! services with live status, their logs, version installs and switches,
+//! wsv's desktop app (NSH, native Win32 on Windows): a control room of the
+//! services and sites with live status, their logs, version installs and switches,
 //! sites, the settings (the supervisor, wsvd), and a tray icon that keeps
 //! working while the window is closed. While wsvd runs, the status is its
 //! push; otherwise the app polls.
@@ -110,6 +110,8 @@ pub fn App(props: AppProps) -> impl IntoElement {
     on_reopen(move || main.show());
 
     store.refresh();
+    // The sidebar lists the sites.
+    store.load_sites();
     // The supervisor, if the settings start it; then its push, if it runs.
     store.start_up();
     store.check_update();

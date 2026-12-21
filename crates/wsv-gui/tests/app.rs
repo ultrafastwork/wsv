@@ -49,6 +49,8 @@ struct Fake {
     root: Mutex<Option<String>>,
     /// A newer wsv the release feed offers.
     newer: Option<&'static str>,
+    /// While set, a service action waits for the test to send.
+    gate: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
 struct FakeFeed(mpsc::Receiver<Update>);
@@ -257,6 +259,9 @@ impl Backend for Fake {
     fn act(&self, kind: ServiceKind, action: Action, r: &dyn Reporter) -> Result<Done, Error> {
         self.call(format!("{action:?} {kind}"));
         r.step(&format!("{} {}", action.label(), kind.display_name()));
+        if let Some(gate) = self.gate.lock().unwrap().take() {
+            let _ = gate.recv();
+        }
         if action != Action::Stop && self.broken == Some(kind) {
             return Err(
                 Error::new(format!("{} failed to start.", kind.display_name()))
@@ -676,7 +681,7 @@ impl Fake {
 fn start(fake: Arc<Fake>) -> Headless {
     let props = AppProps::new(fake);
     let mut app = Headless::start(EngineConfig {
-        viewport: Size::new(Points(1100.0), Points(900.0)),
+        viewport: Size::new(Points(1400.0), Points(900.0)),
         // Drawn as the app is: its theme, always dark.
         ..EngineConfig::new(
             Root::new::<App>(move || props.clone())
@@ -685,7 +690,10 @@ fn start(fake: Arc<Fake>) -> Headless {
         )
     })
     .expect("the engine starts");
-    app.wait_for("text:Dashboard").unwrap();
+    app.wait_for("text:Overview").unwrap();
+    // The first status and the sites are in.
+    app.wait_for("id:side-svc-nginx").unwrap();
+    app.wait_for("id:side-site-blog").unwrap();
     app
 }
 
@@ -705,12 +713,92 @@ fn dashboard_shows_status_and_starts_a_service() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.wait_for("text:port 80 · pid 100 · up 1m").unwrap();
-    app.wait_for("text:Stopped").unwrap();
+    // The Services table: running ones offer Stop, stopped ones Start.
+    app.wait_for("id:svc-row-nginx").unwrap();
+    app.wait_for("id:stop-nginx").unwrap();
+    app.wait_for("text:3 of 6 running").unwrap();
     app.press("id:start-php").unwrap();
     wait_for_call(&mut app, &fake, "Start php");
     app.wait_for("text:PHP FastCGI started.").unwrap();
-    app.wait_for_gone("text:Stopped", WAIT).unwrap();
+    app.wait_for_gone("id:start-php", WAIT).unwrap();
+    app.wait_for("id:stop-php").unwrap();
+    // A success goes away by itself; its line stays in Activity.
+    app.wait_for_gone("id:toast-1", Duration::from_secs(8))
+        .unwrap();
+    app.wait_for("text:PHP FastCGI started.").unwrap();
+}
+
+#[test]
+fn the_sidebar_lists_every_service_and_site() {
+    let fake = Arc::new(Fake {
+        running: Mutex::new(vec![ServiceKind::Nginx]),
+        ..Fake::default()
+    });
+    let mut app = start(fake.clone());
+    for kind in ServiceKind::ALL {
+        app.wait_for(&format!("id:side-svc-{}", kind.id())).unwrap();
+    }
+    app.wait_for("text:1 of 6").unwrap();
+    // Mailpit and Valkey aren't installed: said in place of a version.
+    // (in the sidebar and in the Services table's Up column).
+    assert_eq!(app.screen().count("text:not installed"), Ok(4));
+    app.wait_for("id:side-site-blog").unwrap();
+    app.wait_for("id:side-site-shop").unwrap();
+    // A site opens its own page.
+    app.press("id:side-site-blog").unwrap();
+    app.wait_for("id:site-card").unwrap();
+    app.wait_for("text:http://blog.local").unwrap();
+    // A service too.
+    app.press("id:side-svc-mysql").unwrap();
+    app.wait_for("id:versions-mysql").unwrap();
+    app.press("id:side-overview").unwrap();
+    app.wait_for("id:svc-row-nginx").unwrap();
+}
+
+#[test]
+fn a_narrow_window_keeps_every_action() {
+    let fake = Arc::new(Fake::default());
+    let mut app = start(fake.clone());
+    app.set_viewport(Size::new(Points(1000.0), Points(800.0)))
+        .unwrap();
+    // The header keeps its primary and a menu; Start all moves to the
+    // Services card.
+    app.wait_for_gone("id:test-nginx", WAIT).unwrap();
+    app.wait_for("id:header-primary").unwrap();
+    app.wait_for("id:start-all").unwrap();
+    // No versions in the narrower sidebar; its groups keep their count
+    // and their +.
+    app.wait_for_gone("text:not installed", WAIT).unwrap();
+    app.wait_for("text:/^\\d of 6$/").unwrap();
+    app.wait_for("id:side-new-site").unwrap();
+    app.press("id:overview-menu").unwrap();
+    app.press("id:menu-test-nginx").unwrap();
+    wait_for_call(&mut app, &fake, "test nginx");
+    // One column: Activity under Services.
+    let services = app.screen().layout("id:services").unwrap().unwrap().bounds;
+    let activity = app.screen().layout("id:activity").unwrap().unwrap().bounds;
+    assert!(activity.origin.y > services.origin.y);
+    assert_eq!(activity.origin.x, services.origin.x);
+}
+
+#[test]
+fn a_running_job_does_not_move_the_layout() {
+    let (tx, rx) = mpsc::channel();
+    let fake = Arc::new(Fake {
+        gate: Mutex::new(Some(rx)),
+        ..Fake::default()
+    });
+    let mut app = start(fake.clone());
+    app.wait_for("id:start-php").unwrap();
+    let before = app.screen().layout("id:services").unwrap().unwrap().bounds;
+    app.press("id:start-php").unwrap();
+    // In the header while it runs.
+    app.wait_for("id:job").unwrap();
+    let during = app.screen().layout("id:services").unwrap().unwrap().bounds;
+    assert_eq!(before, during);
+    tx.send(()).unwrap();
+    app.wait_for_gone("id:job", WAIT).unwrap();
+    app.wait_for("text:PHP FastCGI started.").unwrap();
 }
 
 #[test]
@@ -725,7 +813,7 @@ fn stop_all_goes_in_dependency_order() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.wait_for("text:port 9000 · pid 100 · up 1m").unwrap();
+    app.wait_for("id:stop-php").unwrap();
     app.press("id:stop-all").unwrap();
     wait_for_call(&mut app, &fake, "Stop mysql");
     // Mailpit isn't installed, so "all" leaves it out.
@@ -760,8 +848,14 @@ fn optional_services_appear_once_installed() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
     app.wait_for("id:start-redis").unwrap();
+    // Listed, to install from their pages.
+    app.wait_for("id:install-valkey").unwrap();
+    app.wait_for("id:install-mailpit").unwrap();
     app.wait_for_gone("id:start-valkey", WAIT).unwrap();
     app.wait_for_gone("id:start-mailpit", WAIT).unwrap();
+    app.press("id:install-mailpit").unwrap();
+    app.wait_for("id:versions-mailpit").unwrap();
+    app.wait_for("text:Install 3.0.0").unwrap();
     drop(app);
 
     let fake = Arc::new(Fake {
@@ -773,7 +867,7 @@ fn optional_services_appear_once_installed() {
     app.wait_for("id:stop-mailpit").unwrap();
     // Its web interface, while it runs.
     app.wait_for("id:open-mailpit").unwrap();
-    app.wait_for("text:port 1025 · pid 100 · up 1m").unwrap();
+    app.wait_for("text:1025").unwrap();
 }
 
 #[test]
@@ -788,6 +882,13 @@ fn a_failure_shows_its_fix() {
     app.wait_for("text:MySQL failed to start.").unwrap();
     app.wait_for("text:fix: Free the port, then try again")
         .unwrap();
+    // In the toast and in Activity.
+    assert_eq!(app.screen().count("text:MySQL failed to start."), Ok(2));
+    // An error stays; it offers to try again and the logs.
+    app.wait_for("id:toast-1-retry-mysql").unwrap();
+    app.press("id:toast-1-logs-mysql").unwrap();
+    app.wait_for("text:first line of C:/fake/mysql.log\nlast line")
+        .unwrap();
 }
 
 #[test]
@@ -795,30 +896,38 @@ fn nginx_config_test() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
     app.press("id:test-nginx").unwrap();
-    app.wait_for("text:Nginx configuration is valid").unwrap();
+    // A toast, with the output, and a line in Activity.
+    app.wait_for("id:toast-1").unwrap();
     app.wait_for("text:nginx: configuration file test is successful")
         .unwrap();
-    app.press("id:close-test").unwrap();
-    app.wait_for_gone("text:Nginx configuration is valid", WAIT)
-        .unwrap();
+    assert_eq!(
+        app.screen().count("text:Nginx configuration is valid"),
+        Ok(2)
+    );
+    app.press("id:dismiss-1").unwrap();
+    app.wait_for_gone("id:toast-1", WAIT).unwrap();
+    assert_eq!(
+        app.screen().count("text:Nginx configuration is valid"),
+        Ok(1)
+    );
 }
 
 #[test]
 fn versions_install_and_activate() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-stack").unwrap();
+    app.press("id:side-svc-nginx").unwrap();
     // One service at a time: Nginx first.
     app.wait_for("id:versions-nginx").unwrap();
     app.wait_for_gone("id:install-php-3.0.0", Duration::from_millis(1))
         .unwrap();
-    app.press("id:stack-php").unwrap();
+    app.press("id:side-svc-php").unwrap();
     app.wait_for("id:install-php-3.0.0").unwrap();
     app.wait_for("text:installed, not in catalog").unwrap();
     app.press("id:install-php-3.0.0").unwrap();
     wait_for_call(&mut app, &fake, "install php 3.0.0");
     app.wait_for("text:PHP 3.0.0 installed.").unwrap();
-    app.press("id:stack-mysql").unwrap();
+    app.press("id:side-svc-mysql").unwrap();
     app.press("id:activate-mysql-1.0.0").unwrap();
     wait_for_call(&mut app, &fake, "use mysql 1.0.0");
     app.wait_for("text:MySQL 1.0.0 is active.").unwrap();
@@ -828,13 +937,14 @@ fn versions_install_and_activate() {
 fn versions_say_whether_a_newer_release_exists() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-stack").unwrap();
-    app.wait_for("text:2.0.0 is available: install it below.")
+    app.press("id:side-svc-nginx").unwrap();
+    // 2.0.0 is installed already: activated, not downloaded again.
+    app.wait_for("text:2.0.0 is installed: activate it below.")
         .unwrap();
-    app.press("id:stack-php").unwrap();
+    app.press("id:side-svc-php").unwrap();
     app.wait_for("text:Upstream has 3.1.0, not in this wsv's catalog yet: it comes with the next wsv update (Settings).")
         .unwrap();
-    app.press("id:stack-mysql").unwrap();
+    app.press("id:side-svc-mysql").unwrap();
     app.wait_for("text:Up to date: the newest release.")
         .unwrap();
 }
@@ -862,7 +972,7 @@ fn a_newer_wsv_shows_and_installs_from_settings() {
 fn logs_show_the_tail() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-logs").unwrap();
+    app.press("id:side-logs").unwrap();
     app.wait_for("text:first line of C:/fake/nginx.log\nlast line")
         .unwrap();
     app.press("id:logs-mysql").unwrap();
@@ -874,7 +984,7 @@ fn logs_show_the_tail() {
 fn logs_of_the_supervisor() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-logs").unwrap();
+    app.press("id:side-logs").unwrap();
     app.press("id:logs-wsvd").unwrap();
     app.wait_for("text:first line of C:/fake/wsvd.log\nlast line")
         .unwrap();
@@ -885,7 +995,7 @@ fn settings_change_the_document_root() {
     let fake = Arc::new(Fake::default());
     *fake.root.lock().unwrap() = Some("D:/sites".into());
     let mut app = start(fake.clone());
-    app.press("id:nav-settings").unwrap();
+    app.press("id:side-settings").unwrap();
     app.wait_for("text:D:/sites").unwrap();
     app.wait_for("id:change-document-root").unwrap();
     // Back to the default: a job, after which the row reads it again.
@@ -902,9 +1012,9 @@ fn settings_change_the_document_root() {
 fn stack_mysql_stores_and_forgets_the_root_password() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    // From MySQL's card on the Dashboard to its page.
-    app.wait_for("text:Stopped").unwrap();
-    app.press("id:manage-mysql").unwrap();
+    // From MySQL's row in the sidebar to its page.
+    app.wait_for("id:side-svc-mysql").unwrap();
+    app.press("id:side-svc-mysql").unwrap();
     app.wait_for("text:Not set").unwrap();
     // Nothing stored: nothing to forget.
     app.wait_for_gone("id:forget-mysql-password", WAIT).unwrap();
@@ -931,8 +1041,7 @@ fn stack_mysql_stores_and_forgets_the_root_password() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-stack").unwrap();
-    app.press("id:stack-mysql").unwrap();
+    app.press("id:side-svc-mysql").unwrap();
     app.wait_for("text:Stored").unwrap();
     // Asks first.
     app.press("id:forget-mysql-password").unwrap();
@@ -946,7 +1055,7 @@ fn stack_mysql_stores_and_forgets_the_root_password() {
 fn settings_trust_the_local_ca() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-settings").unwrap();
+    app.press("id:side-settings").unwrap();
     app.wait_for("text:Not trusted").unwrap();
     app.wait_for("text:2036-11-30 09:15 UTC").unwrap();
     app.press("id:trust-ca").unwrap();
@@ -958,29 +1067,31 @@ fn settings_trust_the_local_ca() {
 }
 
 #[test]
-fn site_details_open_under_the_row() {
+fn a_sites_page_shows_its_details() {
     let fake = Arc::new(Fake {
         has_password: true,
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:details-blog").unwrap();
+    app.press("id:side-site-blog").unwrap();
     wait_for_call(&mut app, &fake, "info blog");
-    app.wait_for("text:wp_blog (user wp_blog_user)").unwrap();
+    app.wait_for("id:site-details-blog").unwrap();
+    app.wait_for("text:My blog").unwrap();
     app.wait_for("text:C:/fake/sites/blog.conf").unwrap();
     app.wait_for("text:blog.local → 127.0.0.1").unwrap();
-    app.wait_for("text:PHP 8.6.0 (the active version)").unwrap();
-    // Pressed again, it closes.
-    app.press("id:details-blog").unwrap();
-    app.wait_for_gone("id:site-details-blog", WAIT).unwrap();
+    app.wait_for("text:All files").unwrap();
+    // What serves it.
+    app.wait_for("id:served-logs-nginx").unwrap();
+    app.press("id:served-logs-php").unwrap();
+    app.wait_for("text:first line of C:/fake/php.log\nlast line")
+        .unwrap();
 }
 
 #[test]
 fn settings_save_options_and_control_the_supervisor() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-settings").unwrap();
+    app.press("id:side-settings").unwrap();
     app.wait_for(
         "text:Not running. The services work as usual, but nothing restarts one that stops.",
     )
@@ -1022,8 +1133,8 @@ fn the_supervisor_pushes_status() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.wait_for("text:Live status, refreshed every second.")
-        .unwrap();
+    app.wait_for("id:supervisor-state").unwrap();
+    app.wait_for("text:off").unwrap();
     // Nginx up and kept; MySQL down and given up on.
     let services = ServiceKind::ALL
         .iter()
@@ -1037,23 +1148,27 @@ fn the_supervisor_pushes_status() {
         supervisor: sup_info(true),
     })
     .unwrap();
-    app.wait_for("text:Live status from wsvd, which keeps the services you start running.")
-        .unwrap();
-    app.wait_for("text:Supervisor: keeps it running").unwrap();
+    app.wait_for("text:keeping 1").unwrap();
+    // Under MySQL's row.
     app.wait_for("text:wsvd stopped restarting it: it kept stopping. Start it to try again.")
         .unwrap();
+    // Its event, in Activity.
+    app.wait_for("text:wsvd: Nginx stopped unexpectedly; restarting it.")
+        .unwrap();
+    // Nginx's page says it is kept.
+    app.press("id:side-svc-nginx").unwrap();
+    app.wait_for("text:keeps it running").unwrap();
+    app.press("id:side-overview").unwrap();
     // The supervisor went away: back to polling.
     drop(tx);
-    app.wait_for("text:Live status, refreshed every second.")
-        .unwrap();
+    app.wait_for("text:off").unwrap();
 }
 
 #[test]
 fn create_a_site_with_a_password_for_the_session() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.wait_for("text:blog").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.wait_for("text:The MySQL root password is needed to create or delete sites.")
         .unwrap();
     app.type_text("text:MySQL root password", "s3cret").unwrap();
@@ -1063,7 +1178,6 @@ fn create_a_site_with_a_password_for_the_session() {
         WAIT,
     )
     .unwrap();
-    app.press("id:new-site").unwrap();
     app.type_text("id:site-name", "store").unwrap();
     app.press("id:create-site").unwrap();
     // The admin password was generated (20 characters) when the form opened.
@@ -1082,8 +1196,7 @@ fn a_free_form_name_an_older_wordpress_and_site_only_files() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "My Café").unwrap();
     app.wait_for("text:Opens at http://my-cafe.local").unwrap();
     // The releases from wordpress.org become choices.
@@ -1107,8 +1220,7 @@ fn any_wordpress_version_can_be_typed() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "old").unwrap();
     app.press("id:wp-other").unwrap();
     app.type_text("id:wp-other-version", "6.x").unwrap();
@@ -1136,8 +1248,7 @@ fn the_create_form_checks_the_name_as_you_type_and_cancels() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "store").unwrap();
     app.wait_for("text:Opens at http://store.local").unwrap();
     // A name with nothing to make a host name of.
@@ -1147,7 +1258,7 @@ fn the_create_form_checks_the_name_as_you_type_and_cancels() {
         .unwrap();
     app.press("id:cancel-create").unwrap();
     app.wait_for_gone("id:create-form", WAIT).unwrap();
-    app.wait_for("id:new-site").unwrap();
+    app.wait_for("id:svc-row-nginx").unwrap();
     assert!(fake.calls().is_empty());
 }
 
@@ -1158,8 +1269,7 @@ fn a_site_in_its_own_folder_at_its_own_domain() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "news").unwrap();
     // The folder follows the name until it is edited.
     app.wait_for("text:In the document root. Any new or empty folder works.")
@@ -1191,8 +1301,7 @@ fn taken_names_folders_and_domains_block_create() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "blog").unwrap();
     app.wait_for("text:Site blog already exists.").unwrap();
     assert!(app.press("id:create-site").is_err());
@@ -1237,7 +1346,7 @@ fn a_site_in_a_folder_of_its_own_keeps_it_on_delete() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
+    app.press("id:side-site-shop").unwrap();
     app.wait_for("text:D:/Projects/shop").unwrap();
     app.wait_for("text:https://shop.test").unwrap();
     app.press("id:delete-shop").unwrap();
@@ -1256,8 +1365,7 @@ fn a_site_over_https() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "secure").unwrap();
     app.wait_for("text:Opens at http://secure.local").unwrap();
     // HTTPS is under Advanced, off by default.
@@ -1282,15 +1390,17 @@ fn https_turns_on_and_off_from_a_sites_row() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    // shop is on HTTPS: its badge, and a button back to HTTP.
-    app.wait_for("text:HTTPS").unwrap();
-    app.wait_for("text:Use HTTP").unwrap();
+    app.press("id:side-site-shop").unwrap();
+    // shop is on HTTPS: its switch is on.
+    app.wait_for("text:On: certified by wsv's local CA")
+        .unwrap();
+    app.press("id:https-shop").unwrap();
+    wait_for_call(&mut app, &fake, "https shop off password=None");
+    app.press("id:side-site-blog").unwrap();
+    app.wait_for("text:Off: plain http://").unwrap();
     app.press("id:https-blog").unwrap();
     wait_for_call(&mut app, &fake, "https blog on password=None");
     app.wait_for("text:HTTPS on for blog.").unwrap();
-    app.press("id:https-shop").unwrap();
-    wait_for_call(&mut app, &fake, "https shop off password=None");
 }
 
 #[test]
@@ -1300,14 +1410,38 @@ fn delete_asks_first() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:delete-blog").unwrap();
+    app.press("id:side-site-blog").unwrap();
+    wait_for_call(&mut app, &fake, "info blog");
+    // From the ⋯ menu: a question first, nothing deleted yet.
+    app.press("id:site-menu").unwrap();
+    app.wait_for("id:site-menu-delete").unwrap();
+    app.wait_for("text:Ctrl O").unwrap();
+    app.press("id:site-menu-delete").unwrap();
     app.wait_for("text:/^Delete blog\\? This drops the database/")
         .unwrap();
-    assert!(fake.calls().is_empty());
+    assert!(fake.calls().iter().all(|c| !c.starts_with("delete")));
     app.press("id:confirm-delete-blog").unwrap();
     wait_for_call(&mut app, &fake, "delete blog hosts=true password=None");
     app.wait_for("text:Site blog deleted.").unwrap();
+    // Back to the Overview.
+    app.wait_for("id:svc-row-nginx").unwrap();
+}
+
+#[test]
+fn a_sites_menu_copies_and_opens() {
+    let fake = Arc::new(Fake {
+        has_password: true,
+        ..Fake::default()
+    });
+    let mut app = start(fake.clone());
+    app.press("id:side-site-blog").unwrap();
+    app.press("id:copy-address").unwrap();
+    app.wait_for("text:The address copied.").unwrap();
+    assert_eq!(app.screen().clipboard(), Some("http://blog.local"));
+    app.press("id:site-menu").unwrap();
+    app.press("id:site-menu-db").unwrap();
+    app.wait_for("text:The database credentials copied.")
+        .unwrap();
 }
 
 #[test]
@@ -1317,8 +1451,7 @@ fn a_site_started_from_a_wordpress_folder() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "copy").unwrap();
     app.wait_for("id:wp-latest").unwrap();
     app.press("id:start-folder").unwrap();
@@ -1353,8 +1486,7 @@ fn a_site_started_from_a_backup_and_its_dump() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "restored").unwrap();
     app.press("id:start-backup").unwrap();
     // A folder is no backup.
@@ -1387,8 +1519,7 @@ fn a_site_started_from_a_wpress_backup() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "migrated").unwrap();
     app.press("id:start-backup").unwrap();
     app.type_text("id:source-path", "D:/Backups/site.wpress")
@@ -1411,8 +1542,7 @@ fn a_site_on_a_pinned_php_version() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    app.press("id:new-site").unwrap();
+    app.press("id:side-new-site").unwrap();
     app.type_text("id:site-name", "legacy").unwrap();
     // The summary shows the active version until another is picked.
     app.wait_for("text:8.6.0 (active)").unwrap();
@@ -1440,21 +1570,16 @@ fn php_version_switches_from_a_sites_row() {
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    app.press("id:nav-sites").unwrap();
-    // shop is pinned to 8.3: its badge and button say so.
-    app.wait_for("text:PHP 8.3").unwrap();
-    app.press("id:php-blog").unwrap();
+    app.press("id:side-site-blog").unwrap();
     app.wait_for("id:php-panel-blog").unwrap();
-    app.wait_for("text:PHP version for blog").unwrap();
-    // Pressing its current choice only closes the panel.
+    // Pressing its current choice does nothing.
     app.press("id:site-php-blog-default").unwrap();
-    app.wait_for_gone("id:php-panel-blog", WAIT).unwrap();
-    assert!(fake.calls().is_empty());
-    app.press("id:php-blog").unwrap();
     app.press("id:site-php-blog-8.4").unwrap();
     wait_for_call(&mut app, &fake, "php blog 8.4");
+    assert!(fake.calls().iter().all(|c| c != "php blog default"));
     app.wait_for("text:blog runs on PHP 8.4.").unwrap();
-    app.press("id:php-shop").unwrap();
+    // shop is pinned to 8.3.
+    app.press("id:side-site-shop").unwrap();
     app.wait_for("text:/^PHP 8.3.37, in a pool of its own/")
         .unwrap();
     app.press("id:site-php-shop-default").unwrap();
@@ -1466,8 +1591,8 @@ fn stack_shows_a_services_config_files_and_leads_to_its_logs() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
     // Once installed (the first status says so).
-    app.wait_for("id:manage-redis").unwrap();
-    app.press("id:manage-redis").unwrap();
+    app.wait_for("id:side-svc-redis").unwrap();
+    app.press("id:side-svc-redis").unwrap();
     app.wait_for("id:config-redis").unwrap();
     app.wait_for("text:C:/fake/redis/settings.conf").unwrap();
     app.wait_for("id:open-config-settings.conf").unwrap();
@@ -1484,8 +1609,7 @@ fn stack_shows_a_services_config_files_and_leads_to_its_logs() {
 fn php_versions_can_be_installed_without_activating() {
     let fake = Arc::new(Fake::default());
     let mut app = start(fake.clone());
-    app.press("id:nav-stack").unwrap();
-    app.press("id:stack-php").unwrap();
+    app.press("id:side-svc-php").unwrap();
     app.wait_for("id:install-only-php-3.0.0").unwrap();
     // PHP only: other stacks have one active version and nothing pinned.
     app.wait_for_gone("id:install-only-nginx-3.0.0", Duration::from_millis(1))

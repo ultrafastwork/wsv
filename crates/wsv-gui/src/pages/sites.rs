@@ -1,14 +1,15 @@
-//! The sites (recorded ones, and folders in the document root): open one,
-//! create a WordPress site (in the document root or a folder of the user's,
-//! at `<name>.local` or another domain), or delete one (its database, folder,
-//! Nginx config and hosts entry), as `wsv site create/delete` do.
+//! The New site page: create a WordPress site (in the document root or a
+//! folder of the user's, at `<name>.local` or another domain, fresh or from
+//! a folder or backup), as `wsv site create` does. Also the parts a site's
+//! own page shares: its PHP picker and the MySQL root password card.
 
 use crate::backend::{NewSite, SiteCheck, SourceInfo, StartFrom};
-use crate::model::{Site, SiteInfo};
-use crate::store::{Store, Tone, store};
+use crate::shell::{self, header, page};
+use crate::store::{Page, Sites, Store, Subject, Tone, store};
+use crate::ui::theme::{self as colors, size};
 use crate::ui::{
-    Variant, badge, btn, card, check, field, heading, ibtn, icon, icons, labelled, mono, monogram,
-    muted, section, segmented, tab, theme as colors, well,
+    Variant, btn, check, field, ibtn, icon, icons, labelled, mono, muted, panel, section,
+    segmented, tab, well,
 };
 use nsh_core::element::AdaptiveColor;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -34,18 +35,6 @@ enum Releases {
     Failed(String),
 }
 
-/// What the page loaded: the document root, its sites, and whether a MySQL
-/// root password is configured.
-#[derive(Debug, Clone, PartialEq, Default)]
-struct Loaded {
-    root: String,
-    sites: Vec<Site>,
-    has_password: bool,
-    error: Option<String>,
-    /// The installed PHP versions a site can be pinned to, newest first.
-    php: Vec<PhpChoice>,
-}
-
 /// What a new site starts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Start {
@@ -66,7 +55,6 @@ struct Form {
     source_sql: Signal<String>,
     /// The backend's check of the source, with what it was asked about.
     source_check: Signal<Option<(StartFrom, Result<SourceInfo, String>)>>,
-    open: Signal<bool>,
     name: Signal<String>,
     install: Signal<bool>,
     title: Signal<String>,
@@ -215,85 +203,45 @@ impl Form {
         self.is_new()
             || (self.current_source().is_some_and(|r| r.is_ok()) && self.source_error().is_none())
     }
-
-    /// Open the form with a fresh generated admin password.
-    fn open(self) {
-        if self.admin_password.with(String::is_empty)
-            && let Ok(pw) = site::generate_admin_password()
-        {
-            self.admin_password.set(pw);
-        }
-        self.open.set(true);
-    }
 }
 
-/// The MySQL root password entered on this page (when none is configured).
+/// The MySQL root password given in the app (when none is configured): the
+/// store's, so every page shares it for the session.
 #[derive(Clone, Copy)]
-struct Password {
-    field: Signal<String>,
+pub(super) struct Password {
     remember: Signal<bool>,
-    /// Set by "Use": the password for this session.
     given: Signal<Option<String>>,
 }
 
-/// The site whose panel is open under its row, one of each kind.
-#[derive(Clone, Copy)]
-struct Panels {
-    /// The PHP picker.
-    php: Signal<Option<String>>,
-    /// The details (`wsv site info`).
-    details: Signal<Option<String>>,
+impl Password {
+    pub(super) fn of(store: Store) -> Self {
+        Self {
+            remember: store.remember_password,
+            given: store.root_password,
+        }
+    }
+
+    /// The password given this session, if any.
+    pub(super) fn given(self) -> Option<String> {
+        self.given.get_untracked()
+    }
 }
 
-pub fn sites() -> impl IntoElement {
+pub fn new_site() -> impl IntoElement {
     let store = store();
-    let loaded = signal(Loaded {
-        has_password: true,
-        ..Loaded::default()
-    });
-    effect(move || {
-        store.changes.get();
-        let backend = store.backend();
-        spawn(async move {
-            let result = blocking(move || {
-                let sites = backend.sites();
-                (sites, backend.has_root_password(), backend.php_versions())
-            })
-            .await;
-            loaded.set(match result {
-                Ok((Ok((root, list)), has_password, php)) => Loaded {
-                    root,
-                    sites: list.iter().map(Site::from).collect(),
-                    has_password,
-                    error: None,
-                    php,
-                },
-                Ok((Err(e), has_password, php)) => Loaded {
-                    has_password,
-                    php,
-                    error: Some(e.message),
-                    ..Loaded::default()
-                },
-                Err(e) => Loaded {
-                    has_password: true,
-                    error: Some(e.to_string()),
-                    ..Loaded::default()
-                },
-            });
-        });
-    });
-
+    let loaded: Signal<Sites> = store.sites;
     let form = Form {
         start: signal(Start::New),
         source: signal(String::new()),
         source_sql: signal(String::new()),
         source_check: signal(None),
-        open: signal(false),
         name: signal(String::new()),
         install: signal(true),
         title: signal(String::new()),
         admin_user: signal(DEFAULT_ADMIN_USER.to_owned()),
-        admin_password: signal(String::new()),
+        // A fresh one each time the page opens; it is shown only here, and
+        // in the result once the site exists.
+        admin_password: signal(site::generate_admin_password().unwrap_or_default()),
         admin_email: signal(DEFAULT_ADMIN_EMAIL.to_owned()),
         add_hosts: signal(true),
         wp_choice: signal(LATEST.to_owned()),
@@ -328,9 +276,6 @@ pub fn sites() -> impl IntoElement {
     // as they change, and once a site is created or deleted.
     effect(move || {
         store.changes.get();
-        if !form.open.get() {
-            return;
-        }
         let Some(key) = form.check_key() else {
             return;
         };
@@ -350,9 +295,6 @@ pub fn sites() -> impl IntoElement {
     // Does the folder or backup hold WordPress (and one dump)? Asked again
     // as it changes.
     effect(move || {
-        if !form.open.get() {
-            return;
-        }
         let Some(key) = form.start_from() else {
             return;
         };
@@ -367,11 +309,8 @@ pub fn sites() -> impl IntoElement {
             }
         });
     });
-    // wordpress.org's releases, asked for the first time the form opens.
-    effect(move || {
-        if !form.open.get() || form.releases.get_untracked() != Releases::Unknown {
-            return;
-        }
+    // wordpress.org's releases.
+    {
         form.releases.set(Releases::Loading);
         let backend = store.backend();
         spawn(async move {
@@ -382,131 +321,82 @@ pub fn sites() -> impl IntoElement {
                 Err(e) => Releases::Failed(e.to_string()),
             });
         });
-    });
-    let password = Password {
-        field: signal(String::new()),
-        remember: signal(true),
-        given: signal(None),
-    };
-    let needs_password =
-        move || !loaded.with(|l| l.has_password) && password.given.with(Option::is_none);
-    let deleting = signal(None::<String>);
-    let remove_hosts = signal(true);
-    // The site whose PHP picker is open.
-    let panels = Panels {
-        php: signal(None),
-        details: signal(None),
-    };
+    }
+    let password = Password::of(store);
 
-    view()
-        .gap_6()
-        .child(
+    page(
+        header(
             view()
                 .flex_row()
-                .flex_wrap()
-                .items_end()
-                .justify_between()
-                .gap_4()
-                .child(heading("Sites", move || {
-                    loaded.with(|l| {
-                        if l.root.is_empty() {
-                            "Your sites, in the document root or a folder of your own.".to_owned()
-                        } else {
-                            format!("Your sites, in {} or a folder of your own.", l.root)
-                        }
-                    })
-                }))
-                // While the form is open, its own Cancel closes it.
-                .child(when(
-                    move || !form.open.get(),
-                    move || {
-                        ibtn(icons::ADD, "New site", Variant::Primary)
-                            .test_id("new-site")
-                            .on_press(move || form.open())
-                    },
-                )),
-        )
-        .child(when(needs_password, move || password_card(password)))
-        .child(when(
-            move || form.open.get(),
-            move || create_form(store, form, password, loaded),
-        ))
-        .child(when(
-            move || loaded.with(|l| l.error.is_some()),
-            move || {
-                text(move || loaded.with(|l| l.error.clone().unwrap_or_default()))
-                    .text_sm()
-                    .text_color(colors::BAD)
-            },
-        ))
-        .child(dynamic(move || {
-            let list = loaded.with(|l| l.sites.clone());
-            let choices = loaded.with(|l| l.php.clone());
-            if list.is_empty() {
-                return card()
-                    .items_center()
-                    .py_8()
-                    .child(icon(icons::GLOBE, 28.0, colors::TEXT_FAINT))
-                    .child(muted("No sites yet."))
-                    .into_element();
-            }
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    text("Sites /")
+                        .text_size(px(size::HEADER_TITLE))
+                        .text_color(colors::TEXT_FAINT),
+                )
+                .child(shell::title("New site")),
+            view(),
+        ),
+        shell::body(
+            size::DETAIL_MAX,
             view()
-                .gap_3()
-                .child(section("Your sites"))
-                .children(list.into_iter().map(|s| {
-                    site_row(
-                        store,
-                        s,
-                        deleting,
-                        remove_hosts,
-                        password,
-                        panels,
-                        choices.clone(),
-                    )
-                }))
-                .into_element()
-        }))
+                .gap(px(size::COL_GAP))
+                .child(when(
+                    move || store.needs_password(),
+                    move || password_card(store),
+                ))
+                .child(create_form(store, form, password, loaded)),
+        ),
+    )
 }
 
-fn password_card(password: Password) -> impl IntoElement {
-    card()
-        .bg(colors::WARN.opacity(0.05))
-        .border_color(colors::WARN.opacity(0.28))
+/// Asks for the MySQL root password when none is configured: creating,
+/// deleting and switching a site to HTTPS need it.
+pub(super) fn password_card(store: Store) -> impl IntoElement {
+    let typed = signal(String::new());
+    panel()
+        .border_color(colors::WARN.opacity(size::TINT_LINE))
         .child(
             view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(icon(icons::LOCK, 15.0, colors::WARN))
+                .p(px(16.0))
+                .gap(px(12.0))
                 .child(
-                    text("The MySQL root password is needed to create or delete sites.")
-                        .flex_1()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors::TEXT),
-                ),
-        )
-        .child(muted(
-            "None is set in WSV_MYSQL_ROOT_PASSWORD or the Windows Credential Manager. An empty password is allowed. Settings can store it, and change MySQL's.",
-        ))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_3()
-                .child(
-                    field("MySQL root password", password.field)
-                        .masked(true)
-                        .w(px(240.0)),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .child(icon(icons::LOCK, 14.0, colors::WARN))
+                        .child(
+                            text("The MySQL root password is needed to create or delete sites.")
+                                .flex_1()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors::TEXT),
+                        ),
                 )
-                .child(check("Remember it (Credential Manager)", password.remember))
+                .child(muted(
+                    "None is set in WSV_MYSQL_ROOT_PASSWORD or the Windows Credential Manager. An empty password is allowed. MySQL's page can store it, and change MySQL's.",
+                ))
                 .child(
-                    ibtn(icons::CHECK, "Use", Variant::Primary)
-                        .test_id("use-password")
-                        .on_press(move || {
-                            password.given.set(Some(password.field.get_untracked()));
-                        }),
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(field("MySQL root password", typed).masked(true).w(px(240.0)))
+                        .child(check(
+                            "Remember it (Credential Manager)",
+                            store.remember_password,
+                        ))
+                        .child(
+                            ibtn(icons::CHECK, "Use", Variant::Secondary)
+                                .test_id("use-password")
+                                .on_press(move || {
+                                    store.root_password.set(Some(typed.get_untracked()));
+                                    typed.set(String::new());
+                                }),
+                        ),
                 ),
         )
 }
@@ -599,7 +489,7 @@ fn summary_cell(
 }
 
 /// A small line under a field: what it means, or what is wrong with it.
-fn field_note(
+pub(super) fn field_note(
     content: impl IntoReactive<SharedString>,
     tone: impl IntoReactive<AdaptiveColor>,
 ) -> Text {
@@ -621,7 +511,7 @@ fn create_form(
     store: Store,
     form: Form,
     password: Password,
-    loaded: Signal<Loaded>,
+    loaded: Signal<Sites>,
 ) -> impl IntoElement {
     // What is wrong with the name typed so far (nothing while it is empty):
     // not one to make a site name of, or taken. Any text works: "My site"
@@ -703,38 +593,29 @@ fn create_form(
             source,
             php: form.php.get_untracked(),
         };
-        form.open.set(false);
-        form.admin_password.set(String::new());
-        store.run_job(format!("Create site {name}"), move |b, r| {
-            b.create_site(&new, r)
-        });
+        // The form stays until the site exists: a failure leaves it as it
+        // was, to fix and try again; success opens the new site's page.
+        let opened = name.clone();
+        store.run_job_then(
+            Subject::Site(name.clone()),
+            format!("Create site {name}"),
+            move |b, r| b.create_site(&new, r),
+            move || store.open(Page::Site(opened)),
+        );
     };
-    card()
+    panel()
         .test_id("create-form")
-        .gap_5()
+        .child(crate::ui::card_head(
+            "New WordPress site",
+            text("A database, an Nginx config and a hosts entry, ready to use.")
+                .text_size(px(12.0))
+                .text_color(colors::TEXT_FAINT),
+        ))
         .child(
             view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(monogram("WP", 36.0))
+                .p(px(20.0))
+                .gap(px(20.0))
                 .child(
-                    view()
-                        .gap(px(2.0))
-                        .child(
-                            text("New WordPress site")
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors::TEXT),
-                        )
-                        .child(
-                            text("A database, an Nginx config and a hosts entry, ready to use.")
-                                .text_xs()
-                                .text_color(colors::TEXT_MUTED),
-                        ),
-                ),
-        )
-        .child(
             columns(FORM_PANEL_MIN)
                 // Each column keeps its own height: stretched, its fields
                 // (which grow) would spread apart.
@@ -1084,8 +965,9 @@ fn create_form(
                 .child(
                     btn("Cancel", Variant::Ghost)
                         .test_id("cancel-create")
-                        .on_press(move || form.open.set(false)),
+                        .on_press(move || store.open(Page::Overview)),
                 ),
+        ),
         )
 }
 
@@ -1380,7 +1262,7 @@ fn access_picker(form: Form) -> impl IntoElement {
 }
 
 /// The create form's PHP version: the active one, or one to pin the site to.
-fn php_row(form: Form, loaded: Signal<Loaded>) -> impl IntoElement {
+fn php_row(form: Form, loaded: Signal<Sites>) -> impl IntoElement {
     labelled_with_note(
         "PHP version",
         view(),
@@ -1406,7 +1288,7 @@ fn php_row(form: Form, loaded: Signal<Loaded>) -> impl IntoElement {
 /// "Default (8.6)" (the active version) and each installed PHP version;
 /// `pick` gets the one pressed (`None`: the default). Test ids are
 /// `<prefix>default` and `<prefix>8.3`.
-fn php_tabs(
+pub(super) fn php_tabs(
     choices: &[PhpChoice],
     selected: impl Fn() -> Option<Minor> + Copy + 'static,
     prefix: &str,
@@ -1432,7 +1314,7 @@ fn php_tabs(
 }
 
 /// What a PHP choice means, for the note under its picker.
-fn php_meaning(choices: &[PhpChoice], pick: Option<Minor>) -> String {
+pub(super) fn php_meaning(choices: &[PhpChoice], pick: Option<Minor>) -> String {
     let active = choices.iter().find(|c| c.active);
     match pick {
         None => match active {
@@ -1550,375 +1432,4 @@ fn version_picker(form: Form) -> impl IntoElement {
                 }
             },
         ))
-}
-
-/// Fits "Use HTTPS" with its icon.
-const HTTPS_BUTTON_WIDTH: f32 = 118.0;
-
-/// Under a site's row: its PHP version, switched as soon as one is pressed
-/// (reversible, so no question first).
-fn php_panel(
-    store: Store,
-    name: String,
-    pinned: Option<Minor>,
-    choices: Vec<PhpChoice>,
-    php_open: Signal<Option<String>>,
-) -> impl IntoElement {
-    let pick = {
-        let name = name.clone();
-        move |p: Option<Minor>| {
-            php_open.set(None);
-            if p == pinned {
-                return;
-            }
-            let name = name.clone();
-            let what = p.map_or_else(
-                || "the active PHP version".to_owned(),
-                |m| format!("PHP {m}"),
-            );
-            store.run_job(format!("Switch {name} to {what}"), move |b, r| {
-                b.set_php(&name, p, r)
-            });
-        }
-    };
-    view()
-        .test_id(&format!("php-panel-{name}"))
-        .gap_3()
-        .p_4()
-        .rounded(px(8.0))
-        .bg(colors::RAISED)
-        .border_1()
-        .border_color(colors::BORDER_STRONG)
-        .child(
-            text(format!("PHP version for {name}"))
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors::TEXT),
-        )
-        .child(php_tabs(
-            &choices,
-            move || pinned,
-            &format!("site-php-{name}-"),
-            pick,
-        ))
-        .child(
-            view()
-                .gap_1()
-                .child(field_note(
-                    php_meaning(&choices, pinned),
-                    colors::TEXT_FAINT,
-                ))
-                .child(field_note(
-                    "More versions: Stack page, PHP, Install only.",
-                    colors::TEXT_FAINT,
-                )),
-        )
-        .child(
-            view().flex_row().child(
-                btn("Close", Variant::Ghost)
-                    .test_id(&format!("php-close-{name}"))
-                    // Its text lines up with the notes, not its padding.
-                    .ml(px(-12.0))
-                    .on_press(move || php_open.set(None)),
-            ),
-        )
-}
-
-/// Fits "PHP 8.3" with its icon.
-const PHP_BUTTON_WIDTH: f32 = 104.0;
-
-/// A site's details under its row, read when it opens (and after a job).
-fn details_panel(store: Store, name: String, open: Signal<Option<String>>) -> impl IntoElement {
-    let info = signal(None::<Result<SiteInfo, String>>);
-    effect({
-        let name = name.clone();
-        move || {
-            store.changes.get();
-            let backend = store.backend();
-            let name = name.clone();
-            spawn(async move {
-                if let Ok(r) = blocking(move || backend.site_info(&name)).await {
-                    info.set(Some(
-                        r.as_ref()
-                            .map(SiteInfo::from)
-                            .map_err(|e| e.message.clone()),
-                    ));
-                }
-            });
-        }
-    });
-    view()
-        .test_id(&format!("site-details-{name}"))
-        .gap_3()
-        .p_4()
-        .rounded(px(8.0))
-        .bg(colors::WELL)
-        .border_1()
-        .border_color(colors::BORDER)
-        .child(dynamic(move || match info.get() {
-            None => muted("Reading…").into_element(),
-            Some(Err(e)) => text(e).text_sm().text_color(colors::BAD).into_element(),
-            Some(Ok(i)) => view()
-                .gap_2()
-                .children(i.rows.iter().map(|(label, value)| {
-                    view()
-                        .flex_row()
-                        .items_start()
-                        .gap_3()
-                        .child(
-                            text(*label)
-                                .w(px(110.0))
-                                .flex_shrink_0()
-                                .text_xs()
-                                .text_color(colors::TEXT_FAINT),
-                        )
-                        .child(mono(value.clone()).flex_1().min_w(px(0.0)))
-                }))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .pt_2()
-                        .children(i.nginx_config.clone().map(|c| {
-                            ibtn(icons::CODE, "Open Nginx config", Variant::Secondary)
-                                .on_press(move || store.open_file(PathBuf::from(&c)))
-                        }))
-                        .child(btn("Close", Variant::Ghost).on_press(move || open.set(None))),
-                )
-                .into_element(),
-        }))
-}
-
-fn site_row(
-    store: Store,
-    s: Site,
-    deleting: Signal<Option<String>>,
-    remove_hosts: Signal<bool>,
-    password: Password,
-    panels: Panels,
-    choices: Vec<PhpChoice>,
-) -> impl IntoElement {
-    let php_open = panels.php;
-    let details_open = panels.details;
-    let showing_details = {
-        let name = s.name.clone();
-        move || details_open.with(|o| o.as_deref() == Some(name.as_str()))
-    };
-    let pinned: Option<Minor> = s.php.as_deref().and_then(Minor::parse);
-    let php_missing = pinned.is_some() && s.php_version.is_none();
-    let picking = {
-        let name = s.name.clone();
-        move || php_open.with(|o| o.as_deref() == Some(name.as_str()))
-    };
-    let name = s.name.clone();
-    let confirming = {
-        let name = name.clone();
-        move || deleting.with(|d| d.as_deref() == Some(name.as_str()))
-    };
-    let (url, path) = (s.url.clone(), s.path.clone());
-    let initial: String = s.name.chars().take(2).collect::<String>().to_uppercase();
-    card()
-        .p_4()
-        .gap_3()
-        .transition()
-        .hover(|s| s.bg(colors::SURFACE_HOVER))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_3()
-                .child(monogram(initial, 40.0))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(160.0))
-                        .gap(px(2.0))
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    text(s.name.clone())
-                                        .text_base()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(colors::TEXT),
-                                )
-                                .child(badge(s.kind, colors::ACCENT_TEXT))
-                                .child(when(
-                                    move || s.https,
-                                    || badge("HTTPS", colors::OK),
-                                ))
-                                // A pinned PHP version (amber: not installed).
-                                .child(when(
-                                    move || pinned.is_some(),
-                                    move || {
-                                        let m = pinned.map(|m| m.to_string()).unwrap_or_default();
-                                        badge(
-                                            format!("PHP {m}"),
-                                            if php_missing { colors::WARN } else { colors::ACCENT_TEXT },
-                                        )
-                                    },
-                                )),
-                        )
-                        .child(
-                            text(s.url.clone())
-                                .text_xs()
-                                .text_color(colors::TEXT_MUTED)
-                                .number_of_lines(1),
-                        )
-                        .child(
-                            text(if s.missing {
-                                format!("{} (folder missing)", s.path)
-                            } else {
-                                s.path.clone()
-                            })
-                            .text_xs()
-                            .text_color(if s.missing {
-                                colors::WARN
-                            } else {
-                                colors::TEXT_FAINT
-                            })
-                            .number_of_lines(1),
-                        ),
-                )
-                // One group: in a narrow window the buttons move to a line of
-                // their own together, not some under the name and some beside it.
-                // No wider than the row: in a narrow one the buttons wrap
-                // instead of running past the card's edge.
-                .child(
-                    view()
-                        .max_w(relative(1.0))
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            ibtn(icons::OPEN, "Open", Variant::Secondary)
-                                .on_press(move || store.open_link(url.clone())),
-                        )
-                        .child(
-                            ibtn(icons::FOLDER, "Folder", Variant::Secondary)
-                                .on_press(move || store.open_file(PathBuf::from(&path))),
-                        )
-                        // Opens the site's details under the row (`wsv site info`).
-                        .child({
-                            let name = name.clone();
-                            ibtn(icons::DOCUMENT, "Details", Variant::Secondary)
-                                .test_id(&format!("details-{name}"))
-                                .on_press(move || {
-                                    let open = details_open
-                                        .with_untracked(|o| o.as_deref() == Some(name.as_str()));
-                                    details_open.set((!open).then(|| name.clone()));
-                                })
-                        })
-                        // Switches to the other one; reversible, so no question first.
-                        .child({
-                    let name = name.clone();
-                    let on = !s.https;
-                    let label = if on { "Use HTTPS" } else { "Use HTTP" };
-                    ibtn(icons::LOCK, label, Variant::Secondary)
-                        .test_id(&format!("https-{name}"))
-                        // As wide for both labels, so rows' buttons line up.
-                        .min_w(px(HTTPS_BUTTON_WIDTH))
-                        .disabled(move || store.busy() || s.missing)
-                        .on_press(move || {
-                            let name = name.clone();
-                            let pw = password.given.get_untracked();
-                            let state = if on { "on" } else { "off" };
-                            store.run_job(format!("HTTPS {state} for {name}"), move |b, r| {
-                                b.set_https(&name, on, pw.as_deref(), r)
-                            });
-                        })
-                })
-                // Opens the PHP picker under the row.
-                .child({
-                    let name = name.clone();
-                    let label = pinned.map_or_else(|| "PHP".to_owned(), |m| format!("PHP {m}"));
-                    ibtn(icons::CODE, label, Variant::Secondary)
-                        .test_id(&format!("php-{name}"))
-                        .min_w(px(PHP_BUTTON_WIDTH))
-                        .disabled(move || store.busy() || s.missing)
-                        .on_press(move || {
-                            let open = php_open.with_untracked(|o| o.as_deref() == Some(name.as_str()));
-                            php_open.set((!open).then(|| name.clone()));
-                        })
-                })
-                .child({
-                    let name = name.clone();
-                    ibtn(icons::DELETE, "Delete", Variant::Danger)
-                        .test_id(&format!("delete-{name}"))
-                        .disabled(move || store.busy())
-                        .on_press(move || deleting.set(Some(name.clone())))
-                }),
-                ),
-        )
-        .child(when(picking, {
-            let name = name.clone();
-            move || php_panel(store, name.clone(), pinned, choices.clone(), php_open)
-        }))
-        .child(when(showing_details, {
-            let name = name.clone();
-            move || details_panel(store, name.clone(), details_open)
-        }))
-        .child(when(confirming, move || {
-            let name = name.clone();
-            let db = site::db_names(&name);
-            let folder = if s.keeps_folder {
-                "empties the folder (kept: it existed before the site)"
-            } else {
-                "removes the folder"
-            };
-            view()
-                .gap_3()
-                .p_4()
-                .rounded(px(8.0))
-                .bg(colors::BAD.opacity(0.06))
-                .border_1()
-                .border_color(colors::BAD.opacity(0.28))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_start()
-                        .gap_3()
-                        .child(icon(icons::WARNING, 14.0, colors::BAD).pt(px(2.0)))
-                        .child(
-                            text(format!(
-                                "Delete {name}? This drops the database {} and user {}, {folder}, and removes the Nginx config and (if ticked) the hosts entry.",
-                                db.0, db.1
-                            ))
-                            .flex_1()
-                            .text_sm()
-                            .text_color(colors::TEXT),
-                        ),
-                )
-                .child(well().child(mono(s.path.clone())))
-                .child(check(format!("Remove {} from the hosts file", s.domain), remove_hosts))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child({
-                            let name = name.clone();
-                            ibtn(icons::DELETE, "Delete site", Variant::Danger)
-                                .test_id(&format!("confirm-delete-{name}"))
-                                .disabled(move || store.busy())
-                                .on_press(move || {
-                                    let name = name.clone();
-                                    let pw = password.given.get_untracked();
-                                    let hosts = remove_hosts.get_untracked();
-                                    deleting.set(None);
-                                    store.run_job(format!("Delete site {name}"), move |b, r| {
-                                        b.delete_site(&name, pw.as_deref(), hosts, r)
-                                    });
-                                })
-                        })
-                        .child(
-                            btn("Cancel", Variant::Secondary)
-                                .on_press(move || deleting.set(None)),
-                        ),
-                )
-        }))
 }

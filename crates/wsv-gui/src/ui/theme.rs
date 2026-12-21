@@ -81,6 +81,89 @@ pub const BAD: AdaptiveColor = same(rgb(0xfb7185));
 /// Stopped: quiet, not alarming.
 pub const IDLE: AdaptiveColor = same(rgb(0x8a8a8a));
 
+/// Sizes and spacing of the "control room" layout, in points.
+pub mod size {
+    // Window widths where the layout changes.
+    /// Below: one column, the narrower sidebar without versions, the
+    /// header's secondary actions in its ⋯ menu.
+    pub const WIDE: f32 = 1200.0;
+    /// Below: the sidebar shows only dots, tiles and icons.
+    pub const RAIL: f32 = 900.0;
+
+    // The sidebar.
+    pub const SIDEBAR: f32 = 248.0;
+    pub const SIDEBAR_MID: f32 = 212.0;
+    pub const SIDEBAR_RAIL: f32 = 64.0;
+    /// Its padding: 0 at the top, this at the sides, [`SIDEBAR_PAD_BOTTOM`]
+    /// at the bottom.
+    pub const SIDEBAR_PAD_X: f32 = 10.0;
+    pub const SIDEBAR_PAD_BOTTOM: f32 = 12.0;
+    pub const BRAND_HEIGHT: f32 = 56.0;
+    pub const ROW_HEIGHT: f32 = 34.0;
+    pub const ROW_RADIUS: f32 = 6.0;
+    pub const ROW_GAP: f32 = 10.0;
+    pub const ROW_PAD_X: f32 = 8.0;
+    pub const ROW_TEXT: f32 = 14.0;
+    /// A group's label: its text, and padding top, sides, bottom.
+    pub const GROUP_TEXT: f32 = 12.0;
+    pub const GROUP_PAD: (f32, f32, f32) = (14.0, 8.0, 6.0);
+    /// A row's version (mono).
+    pub const META_TEXT: f32 = 12.0;
+    /// The site tile in a row.
+    pub const ROW_TILE: f32 = 22.0;
+
+    // The content.
+    pub const HEADER_HEIGHT: f32 = 52.0;
+    pub const HEADER_PAD_X: f32 = 20.0;
+    /// Kept free at the header's right for the system's caption buttons
+    /// (Windows 11: three of 46 points) when the system doesn't say...
+    pub const CAPTION_ROOM: f32 = 138.0;
+    /// ...and between them and the header's own buttons, so that a
+    /// caption button's hover fill never touches them.
+    pub const CAPTION_GAP: f32 = 16.0;
+    pub const HEADER_TITLE: f32 = 15.0;
+    pub const BODY_PAD: (f32, f32) = (24.0, 32.0);
+    pub const BODY_PAD_NARROW: (f32, f32) = (20.0, 24.0);
+    pub const OVERVIEW_MAX: f32 = 1440.0;
+    pub const DETAIL_MAX: f32 = 1240.0;
+    pub const COL_GAP: f32 = 20.0;
+    /// Overview's columns, and a site's or service's page's.
+    pub const OVERVIEW_COLUMNS: &str = "minmax(0, 1.55fr) minmax(0, 1fr)";
+    pub const DETAIL_COLUMNS: &str = "minmax(0, 1.4fr) minmax(0, 1fr)";
+
+    // Cards.
+    pub const CARD_RADIUS: f32 = 8.0;
+    pub const CARD_HEAD_PAD: (f32, f32) = (14.0, 16.0);
+    pub const CARD_ROW_PAD: (f32, f32) = (12.0, 16.0);
+    pub const CARD_TITLE: f32 = 14.0;
+    /// A key-value row's label column.
+    pub const KV_LABEL: f32 = 150.0;
+
+    // Controls.
+    pub const BUTTON_HEIGHT: f32 = 32.0;
+    pub const BUTTON_PAD_X: f32 = 12.0;
+    pub const BUTTON_RADIUS: f32 = 6.0;
+    pub const BUTTON_TEXT: f32 = 13.0;
+    pub const BUTTON_SMALL_HEIGHT: f32 = 26.0;
+    pub const BUTTON_SMALL_PAD_X: f32 = 8.0;
+    pub const BUTTON_SMALL_TEXT: f32 = 12.0;
+    pub const ICON_BUTTON: f32 = 28.0;
+    pub const PILL_HEIGHT: f32 = 22.0;
+    pub const PILL_TEXT: f32 = 12.0;
+    /// A state's tint: the fill and the hairline of a pill.
+    pub const TINT_FILL: f32 = 0.06;
+    pub const TINT_LINE: f32 = 0.30;
+
+    // Overlays.
+    pub const TOAST_WIDTH: f32 = 420.0;
+    pub const TOAST_WIDTH_FIX: f32 = 460.0;
+    pub const TOAST_INSET: f32 = 24.0;
+    pub const TOAST_PAD: (f32, f32) = (12.0, 14.0);
+    pub const MENU_WIDTH: f32 = 248.0;
+    pub const MENU_PAD: f32 = 5.0;
+    pub const MENU_ITEM_HEIGHT: f32 = 30.0;
+}
+
 /// The tray icon's dot, as straight RGBA: it is drawn into pixels, not
 /// styled, so it has one color for both appearances.
 pub const TRAY_OK: [u8; 3] = [0x3e, 0xcf, 0x8e];

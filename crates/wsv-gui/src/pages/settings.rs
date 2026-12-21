@@ -1,14 +1,16 @@
 //! How wsv itself runs here: the supervisor (wsvd) and its options, what it
 //! did lately, the local CA of HTTPS sites, and where wsv keeps its files.
 //! Options are saved as they change. A service's own settings (MySQL's root
-//! password, its config files) are on the Stack page.
+//! password, its config files) are on its page.
 
 use crate::backend::Action;
 use crate::model::{Ca, Sup};
+use crate::shell::{self, header, page};
 use crate::store::{Store, Tone, UpdateState, store};
+use crate::ui::theme::{self as colors, size};
 use crate::ui::{
-    Variant, card, card_header, check, heading, ibtn, icon, icons, mono, monogram, muted, section,
-    status_pill, theme as colors, warning,
+    Variant, card, card_header, check, ibtn, icon, icons, mono, monogram, muted, status_pill,
+    warning,
 };
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -21,8 +23,6 @@ use wsv_core::supervisor::Level;
 
 /// While the supervisor doesn't push (it isn't running), ask how it is.
 const POLL_EVERY: Duration = Duration::from_secs(2);
-/// Cards are at least this wide; two fit side by side on a wide window.
-const CARD_MIN_WIDTH: f32 = 420.0;
 
 pub fn settings() -> impl IntoElement {
     let store = store();
@@ -30,44 +30,37 @@ pub fn settings() -> impl IntoElement {
     store.poll_supervisor();
     set_interval(POLL_EVERY, move || store.poll_supervisor());
 
-    view()
-        .gap_6()
-        .child(heading(
-            "Settings",
-            "How wsv itself runs on this computer; each service's own settings are on the Stack page. Changes are saved at once.",
-        ))
-        .child(section("wsv"))
-        .child(updates_card(store))
-        .child(section("Supervisor"))
-        .child(
+    page(
+        header(
             view()
-                .grid()
-                .grid_template_columns(format!("repeat(auto-fit, minmax({CARD_MIN_WIDTH}px, 1fr))"))
-                .gap_4()
-                .child(supervisor_card(store))
-                .child(activity_card(store)),
-        )
-        // Side by side on a wide window, each under its own label.
-        .child(
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(shell::title("Settings"))
+                .child(mono(format!("wsv {}", wsv_core::VERSION)).text_color(colors::TEXT_FAINT)),
+            view(),
+        ),
+        shell::body(
+            size::DETAIL_MAX,
             view()
-                .grid()
-                .grid_template_columns(format!("repeat(auto-fit, minmax({CARD_MIN_WIDTH}px, 1fr))"))
-                .gap_4()
-                .child(
-                    view()
-                        .gap_6()
-                        .child(section("HTTPS"))
-                        .child(ca_card(store).flex_1()),
-                )
-                .child(
-                    view()
-                        .gap_6()
-                        .child(section("Locations"))
-                        .child(locations_card(store).flex_1()),
-                ),
-        )
+                .gap(px(size::COL_GAP))
+                .child(muted(
+                    "How wsv itself runs on this computer; each service's own settings are on its page. Changes are saved at once.",
+                ))
+                .child(updates_card(store))
+                .child(shell::columns(
+                    "minmax(0, 1fr) minmax(0, 1fr)",
+                    supervisor_card(store),
+                    activity_card(store),
+                ))
+                .child(shell::columns(
+                    "minmax(0, 1fr) minmax(0, 1fr)",
+                    ca_card(store),
+                    locations_card(store),
+                )),
+        ),
+    )
 }
-
 fn supervisor_card(store: Store) -> impl IntoElement {
     let sup = computed(move || store.supervisor.with(|s| s.as_ref().map(Sup::from)));
     let running = move || sup.with(Option::is_some);
@@ -103,7 +96,7 @@ fn supervisor_card(store: Store) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .child(monogram("WD", 44.0))
+                .child(monogram("WD", 32.0))
                 .child(
                     view()
                         .flex_1()
@@ -180,7 +173,7 @@ fn supervisor_card(store: Store) -> impl IntoElement {
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    ibtn(icons::PLAY, "Start", Variant::Primary)
+                    ibtn(icons::PLAY, "Start", Variant::Secondary)
                         .test_id("start-wsvd")
                         .disabled(move || store.busy() || running())
                         .on_press(move || store.supervisor_job(Action::Start)),
@@ -317,7 +310,7 @@ fn option(control: impl IntoElement, caption: &'static str) -> View {
 fn activity_card(store: Store) -> impl IntoElement {
     let sup = computed(move || store.supervisor.with(|s| s.as_ref().map(Sup::from)));
     card()
-        .test_id("activity")
+        .test_id("supervisor-activity")
         .child(
             view()
                 .flex_row()
@@ -445,7 +438,7 @@ fn ca_card(store: Store) -> View {
                         } else {
                             "Make and trust"
                         };
-                        ibtn(icons::SHIELD, label, Variant::Primary)
+                        ibtn(icons::SHIELD, label, Variant::Secondary)
                             .test_id("trust-ca")
                             .disabled(move || store.busy())
                             .on_press(move || {
