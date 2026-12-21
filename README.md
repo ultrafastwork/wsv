@@ -22,7 +22,7 @@ It downloads `wsv-<version>-windows-x86_64.zip` from the [releases](https://gith
 
 ### Updates
 
-The desktop app checks for a newer wsv when it starts. **Settings › Updates** shows the result and has **Check now**, and the sidebar shows **Update to vX →** when there is one. **Install … and restart** does the following:
+The desktop app checks for a newer wsv when it starts, then again every hour while its window is open and every six hours while it sits in the tray. A failed background check (offline) stays quiet. **Settings › Updates** shows the result and has **Check now**. When there is a newer version, the sidebar shows **Update to vX →**, and the tray menu gets **Update to vX…** and a line in its tooltip. If the window is closed, a Windows notification says so too, once per version; clicking it opens Settings. Nothing installs by itself. **Install … and restart** does the following:
 
 - downloads the release and checks it: the manifest (`latest.json`) must carry a valid Ed25519 signature from wsv's release key, whose public half is built into the app ([assets/release-key.pub](assets/release-key.pub)), and the zip must match the SHA-256 in that signed manifest;
 - replaces `wsv.exe` and `wsv-gui.exe` in the install folder, then restarts the app.

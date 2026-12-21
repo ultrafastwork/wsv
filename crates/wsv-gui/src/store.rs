@@ -201,6 +201,8 @@ pub struct Store {
     pub settings: Signal<Option<Settings>>,
     /// What the last check for a newer wsv found.
     pub update: Signal<UpdateState>,
+    /// A request to the feed is out.
+    update_asking: Stored<bool>,
     polling: Stored<bool>,
     /// A subscription is being made or read.
     feeding: Stored<bool>,
@@ -232,6 +234,7 @@ impl Store {
             pushed: signal(false),
             settings: signal(None),
             update: signal(UpdateState::Unknown),
+            update_asking: stored(false),
             polling: stored(false),
             feeding: stored(false),
             next_notice: stored(0),
@@ -428,23 +431,42 @@ impl Store {
         });
     }
 
-    /// Ask the release feed for a newer wsv (quietly: the result shows on
-    /// the Settings page and at the sidebar's foot).
+    /// Ask the release feed for a newer wsv, showing "Checking…" (at launch
+    /// and Check now). The result shows on the Settings page, at the
+    /// sidebar's foot and in the tray.
     pub fn check_update(self) {
-        if untracked(|| self.update.get()) == UpdateState::Checking {
+        self.update.set(UpdateState::Checking);
+        self.ask_for_update();
+    }
+
+    /// Ask again in the background (the app's update timer).
+    pub fn check_update_quietly(self) {
+        self.ask_for_update();
+    }
+
+    /// One request to the feed at a time. Unless "Checking…" shows (a check
+    /// the user sees), a failure keeps what was known: a background check
+    /// while offline neither hides an offer nor reports an error.
+    fn ask_for_update(self) {
+        if self.update_asking.replace(true) {
             return;
         }
-        self.update.set(UpdateState::Checking);
         let backend = self.backend();
         self.in_root(|| {
             spawn(async move {
-                let state = match blocking(move || backend.check_update()).await {
+                let found = blocking(move || backend.check_update()).await;
+                self.update_asking.replace(false);
+                let seen = untracked(|| self.update.get()) == UpdateState::Checking;
+                let state = match found {
                     Ok(Ok(Found::UpToDate)) => UpdateState::UpToDate,
                     Ok(Ok(Found::Newer(offer))) => UpdateState::Available(offer),
+                    Ok(Err(_)) | Err(_) if !seen => return,
                     Ok(Err(e)) => UpdateState::Failed(e.message),
                     Err(e) => UpdateState::Failed(e.to_string()),
                 };
-                self.update.set(state);
+                if untracked(|| self.update.get()) != state {
+                    self.update.set(state);
+                }
             })
         });
     }
@@ -513,7 +535,7 @@ impl Store {
     }
 
     /// Run `f` under the root's owner (see [`Store::owner`]).
-    fn in_root<R>(self, f: impl FnOnce() -> R) -> R {
+    pub(crate) fn in_root<R>(self, f: impl FnOnce() -> R) -> R {
         self.owner.run(f)
     }
 

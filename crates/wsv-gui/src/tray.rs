@@ -1,15 +1,17 @@
 //! The notification-area icon: a dot colored by the stack's state (green all
 //! running, amber some, grey none), a tooltip naming each service's state,
 //! and a menu that toggles each service, starts or stops them all, opens
-//! the window or quits.
+//! the window or quits. A newer wsv adds a menu entry and a tooltip line,
+//! and a Windows notification while the window is closed.
 
 use crate::MainWindow;
 use crate::backend::Action;
 use crate::model::{Overall, overall, tray_tooltip};
-use crate::store::Store;
+use crate::store::{Page, Store, UpdateState};
 use crate::ui::theme::{TRAY_NONE, TRAY_OK, TRAY_SOME};
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::{MenuItem, quit, set_tray, tray};
+use nsh_core::notifications::Notification;
 use nsh_core::prelude::*;
 use std::sync::Arc;
 use wsv_core::ServiceKind;
@@ -17,6 +19,8 @@ use wsv_core::service::State;
 
 /// The icon's size in pixels; the notification area scales it.
 const ICON_PX: u32 = 32;
+/// The id of the notification of a newer wsv.
+const UPDATE_NOTE: &str = "update";
 
 pub(crate) fn install(store: Store, main: MainWindow) {
     let icons = [TRAY_OK, TRAY_SOME, TRAY_NONE].map(dot_pixels);
@@ -32,9 +36,19 @@ pub(crate) fn install(store: Store, main: MainWindow) {
         })
     });
     let busy = computed(move || store.busy());
+    let update = computed(move || match store.update.get() {
+        UpdateState::Available(o) => Some(o.version),
+        _ => None,
+    });
+    let open_updates = move || {
+        store.open(Page::Settings);
+        main.show();
+    };
+    announce(store, main, update, open_updates);
     effect(move || {
         let states = states.get();
         let busy = busy.get();
+        let update = update.get();
         let icon = match overall(&states) {
             Overall::AllRunning => &icons[0],
             Overall::Some => &icons[1],
@@ -58,6 +72,15 @@ pub(crate) fn install(store: Store, main: MainWindow) {
                 )
             })
             .collect();
+        if let Some(v) = &update {
+            menu.splice(
+                0..0,
+                [
+                    MenuItem::new(format!("Update to v{v}…")).on_select(open_updates),
+                    MenuItem::separator(),
+                ],
+            );
+        }
         menu.extend([
             MenuItem::separator(),
             MenuItem::new("Start all")
@@ -73,10 +96,55 @@ pub(crate) fn install(store: Store, main: MainWindow) {
         set_tray(
             tray()
                 .icon(ImageSrc::rgba(ICON_PX, ICON_PX, icon.clone()))
-                .tooltip(tray_tooltip(&states))
+                .tooltip(tray_tooltip(&states, update.as_deref()))
                 .menu(menu)
                 .on_click(move |_| main.show()),
         );
+    });
+}
+
+/// Tells about a newer wsv with a Windows notification, once per version
+/// and only while the window is off screen (on screen, the sidebar says
+/// it). Pressing it opens Settings, where the update installs.
+fn announce(
+    store: Store,
+    main: MainWindow,
+    update: Memo<Option<String>>,
+    open_updates: impl Fn() + Copy + 'static,
+) {
+    let told = stored(None::<String>);
+    effect(move || {
+        let Some(version) = update.get() else { return };
+        if told.with(|t| t.as_deref() == Some(version.as_str())) {
+            return;
+        }
+        told.replace(Some(version.clone()));
+        if main.visible() {
+            return;
+        }
+        let note = Notification::new(
+            UPDATE_NOTE,
+            format!("wsv {version} is available"),
+            format!(
+                "This is {}. Open Settings to install it; wsv restarts when you do.",
+                wsv_core::VERSION
+            ),
+        );
+        // Under the root: a task of this effect's would end when it reruns.
+        store.in_root(|| {
+            spawn(async move {
+                show_notification(note).await;
+            })
+        });
+    });
+    store.in_root(|| {
+        spawn(async move {
+            loop {
+                if next_notification_press().await == UPDATE_NOTE {
+                    open_updates();
+                }
+            }
+        })
     });
 }
 

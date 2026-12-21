@@ -3,11 +3,12 @@
 //! wsv. Nothing here touches the machine's services.
 #![cfg(target_os = "windows")]
 
+use nsh_core::time::Clock;
 use nsh_engine::{EngineConfig, Points, Root, Size};
 use nsh_testing::Headless;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use wsv_core::config::Origin;
 use wsv_core::logs::{LogFile, Tail};
 use wsv_core::service::php_pool::Minor;
@@ -48,7 +49,11 @@ struct Fake {
     /// The document root chosen (`None`: the default).
     root: Mutex<Option<String>>,
     /// A newer wsv the release feed offers.
-    newer: Option<&'static str>,
+    newer: Mutex<Option<&'static str>>,
+    /// Asking the release feed fails.
+    offline: Mutex<bool>,
+    /// How often the release feed was asked.
+    checks: Mutex<usize>,
     /// While set, a service action waits for the test to send.
     gate: Mutex<Option<mpsc::Receiver<()>>>,
 }
@@ -140,7 +145,11 @@ impl Backend for Fake {
     }
 
     fn check_update(&self) -> Result<Found, Error> {
-        Ok(match self.newer {
+        *self.checks.lock().unwrap() += 1;
+        if *self.offline.lock().unwrap() {
+            return Err(Error::new("Could not read the release feed: offline"));
+        }
+        Ok(match *self.newer.lock().unwrap() {
             Some(v) => Found::Newer(Offer::new(v, Some("- faster"), "https://x/wsv.zip", "00")),
             None => Found::UpToDate,
         })
@@ -679,8 +688,13 @@ impl Fake {
 }
 
 fn start(fake: Arc<Fake>) -> Headless {
+    start_with(fake, None)
+}
+
+/// The app, on `clock` (`None`: the system's).
+fn start_with(fake: Arc<Fake>, clock: Option<Clock>) -> Headless {
     let props = AppProps::new(fake);
-    let mut app = Headless::start(EngineConfig {
+    let mut config = EngineConfig {
         viewport: Size::new(Points(1400.0), Points(900.0)),
         // Drawn as the app is: its theme, always dark.
         ..EngineConfig::new(
@@ -688,8 +702,11 @@ fn start(fake: Arc<Fake>) -> Headless {
                 .tokens(wsv_gui::tokens())
                 .appearance(wsv_gui::APPEARANCE),
         )
-    })
-    .expect("the engine starts");
+    };
+    if let Some(clock) = clock {
+        config.clock = clock;
+    }
+    let mut app = Headless::start(config).expect("the engine starts");
     app.wait_for("text:Overview").unwrap();
     // The first status and the sites are in.
     app.wait_for("id:side-svc-nginx").unwrap();
@@ -952,7 +969,7 @@ fn versions_say_whether_a_newer_release_exists() {
 #[test]
 fn a_newer_wsv_shows_and_installs_from_settings() {
     let fake = Arc::new(Fake {
-        newer: Some("9.9.9"),
+        newer: Mutex::new(Some("9.9.9")),
         ..Fake::default()
     });
     let mut app = start(fake.clone());
@@ -966,6 +983,43 @@ fn a_newer_wsv_shows_and_installs_from_settings() {
     wait_for_call(&mut app, &fake, "update 9.9.9");
     app.wait_for("text:wsv 9.9.9 is installed: restarting.")
         .unwrap();
+}
+
+/// The app lives in the tray for weeks: a release published after launch
+/// is found by the hourly check, and a check that fails in the background
+/// (offline) keeps the offer instead of reporting an error.
+#[test]
+fn a_release_published_later_is_found_in_the_background() {
+    let fake = Arc::new(Fake::default());
+    let mut app = start_with(fake.clone(), Some(Clock::manual(SystemTime::now())));
+    wait_for_checks(&mut app, &fake, 1);
+    app.press("id:side-settings").unwrap();
+    app.wait_for("text:Up to date").unwrap();
+
+    *fake.newer.lock().unwrap() = Some("9.9.9");
+    app.fast_forward(Duration::from_secs(60 * 60)).unwrap();
+    wait_for_checks(&mut app, &fake, 2);
+    app.wait_for("text:Update to v9.9.9 →").unwrap();
+    app.wait_for("text:Update available").unwrap();
+
+    *fake.offline.lock().unwrap() = true;
+    app.fast_forward(Duration::from_secs(60 * 60)).unwrap();
+    wait_for_checks(&mut app, &fake, 3);
+    assert!(app.shows("Update to v9.9.9 →"));
+    assert!(app.shows("Update available"));
+    assert!(!app.shows("Couldn't check"));
+
+    // Check now does report it.
+    app.press("id:check-update").unwrap();
+    wait_for_checks(&mut app, &fake, 4);
+    app.wait_for("text:Couldn't check").unwrap();
+}
+
+fn wait_for_checks(app: &mut Headless, fake: &Fake, n: usize) {
+    let count = || *fake.checks.lock().unwrap();
+    app.wait_until("update checks", WAIT, |_| count() >= n)
+        .unwrap_or_else(|e| panic!("{} update checks, not {n}: {e}", count()));
+    app.settle();
 }
 
 #[test]

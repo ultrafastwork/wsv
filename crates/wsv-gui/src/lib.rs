@@ -134,6 +134,19 @@ pub fn App(props: AppProps) -> impl IntoElement {
         }
     });
 
+    // A release published while the app runs (it lives in the tray for
+    // weeks): the feed again every hour on screen, every six in the tray.
+    let hours = stored(0_u32);
+    set_interval(model::UPDATE_TICK, move || {
+        let n = hours.with(|h| {
+            *h = h.wrapping_add(1);
+            *h
+        });
+        if model::update_check_due(n, main.visible()) {
+            store.check_update_quietly();
+        }
+    });
+
     tray::install(store, main);
     main_window(main)
 }

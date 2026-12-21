@@ -2,6 +2,7 @@
 //! reports, compared by value (so an unchanged poll wakes nothing), and
 //! formatted here, where `cargo test` reaches them without an engine.
 
+use std::time::Duration;
 use wsv_core::ServiceKind;
 use wsv_core::service::{ServiceStatus, State};
 use wsv_core::site::SiteSummary;
@@ -411,8 +412,29 @@ pub fn overall(services: &[(ServiceKind, State)]) -> Overall {
     }
 }
 
-/// The tray icon's tooltip, e.g. "wsv: Nginx running, PHP stopped, MySQL running".
-pub fn tray_tooltip(services: &[(ServiceKind, State)]) -> String {
+/// The tray icon's tooltip, e.g. "wsv: Nginx running, PHP stopped, MySQL
+/// running", and a line for a newer wsv (`update`, its version).
+pub fn tray_tooltip(services: &[(ServiceKind, State)], update: Option<&str>) -> String {
+    let line = services_line(services);
+    match update {
+        Some(v) => format!("{line}\nUpdate to v{v} available"),
+        None => line,
+    }
+}
+
+/// A running app asks the release feed again on this timer's ticks...
+pub const UPDATE_TICK: Duration = Duration::from_secs(60 * 60);
+/// ...every tick while its window is on screen, every this many while it
+/// lives in the tray only (six hours).
+pub const UPDATE_TICKS_HIDDEN: u32 = 6;
+
+/// Whether the update timer's `tick`th tick asks the feed (`shown`: the
+/// window is on screen).
+pub fn update_check_due(tick: u32, shown: bool) -> bool {
+    shown || tick.is_multiple_of(UPDATE_TICKS_HIDDEN)
+}
+
+fn services_line(services: &[(ServiceKind, State)]) -> String {
     if services.is_empty() {
         return "wsv".into();
     }
@@ -798,9 +820,23 @@ mod tests {
         assert_eq!(overall(&[(Nginx, Running), (Php, Stopped)]), Overall::Some);
         assert_eq!(overall(&[(Nginx, Degraded)]), Overall::Some);
         assert_eq!(
-            tray_tooltip(&[(Nginx, Running), (Mysql, Stopped)]),
+            tray_tooltip(&[(Nginx, Running), (Mysql, Stopped)], None),
             "wsv: Nginx running, MySQL stopped"
         );
+        assert_eq!(
+            tray_tooltip(&[(Nginx, Running)], Some("9.9.9")),
+            "wsv: Nginx running\nUpdate to v9.9.9 available"
+        );
+    }
+
+    #[test]
+    fn update_checks_are_spaced() {
+        assert_eq!(UPDATE_TICK.as_secs(), 3600);
+        assert!(update_check_due(1, true));
+        assert!(!update_check_due(1, false));
+        assert!(!update_check_due(5, false));
+        assert!(update_check_due(6, false));
+        assert!(update_check_due(12, false));
     }
 
     #[test]
