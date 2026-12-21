@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WSV redesign: Direction B, Rail and master–detail</title>
+<link rel="stylesheet" href="ink.css">
+<style>
+.rail{width:64px;flex:none;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px}
+.rail .mark{margin-bottom:10px}
+.rb{width:44px;height:44px;border-radius:8px;display:grid;place-items:center;color:var(--muted);position:relative}
+.rb.on{background:var(--selected);color:var(--text)}
+.rb.on::before{content:"";position:absolute;left:-10px;top:12px;bottom:12px;width:2px;border-radius:1px;background:var(--accent-line)}
+.rb svg.i{width:20px;height:20px}
+.strip{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 156px 0 16px;border-bottom:1px solid var(--border);position:relative}
+.chip{height:28px;display:inline-flex;align-items:center;gap:7px;padding:0 10px;border-radius:6px;font-size:13px;color:var(--muted)}
+.chip b{font-weight:500;color:var(--text)}
+.chip .mono{font-size:11.5px}
+.prog{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:transparent}
+.prog i{display:block;height:2px;width:62%;background:var(--accent-line)}
+.job{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--accent-text);margin-right:8px}
+.md{flex:1;display:flex;min-height:0}
+.list{width:340px;flex:none;border-right:1px solid var(--border);display:flex;flex-direction:column}
+.lh{height:52px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--border)}
+.lh h2{font-size:15px;margin:0;font-weight:600;flex:1}
+.li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.li.on{background:var(--selected);border-left:2px solid var(--accent-line);padding-left:14px}
+.li .lbl small{font-family:var(--mono);font-size:12px}
+.detail{flex:1;display:flex;flex-direction:column;min-width:0}
+.dh{display:flex;align-items:center;gap:12px;padding:20px 32px 0}
+.dh h1{font-size:22px;margin:0;font-weight:600}
+.tabs{display:flex;gap:4px;padding:16px 32px 0;border-bottom:1px solid var(--border)}
+.tabs span{padding:8px 12px;color:var(--muted);font-size:13.5px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:var(--text);border-color:var(--accent-line)}
+.dbody{padding:24px 32px;overflow:hidden}
+.vt{display:grid;grid-template-columns:24px 1fr 1fr 1.4fr 200px;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--border);font-size:14px}
+.vt.h{border-top:0;font-size:12px;color:var(--faint);font-weight:600;padding:10px 16px}
+.vt .end{display:flex;justify-content:flex-end;gap:6px}
+.bar{height:4px;border-radius:2px;background:var(--border2);overflow:hidden;width:120px}.bar i{display:block;height:4px;width:62%;background:var(--accent-line)}
+.st{display:grid;grid-template-columns:1.6fr 1.4fr 70px 80px 90px;gap:12px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--border);font-size:14px}
+.st.h{font-size:12px;color:var(--faint);font-weight:600;padding:10px 20px}
+.st.on{background:var(--selected);border-left:2px solid var(--accent-line);padding-left:18px}
+.pane{width:520px;flex:none;border-left:1px solid var(--border);display:flex;flex-direction:column}
+.kv{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center;padding:11px 16px;border-top:1px solid var(--border);font-size:13.5px}
+.kv:first-child{border-top:0}.kv>span:first-child{color:var(--muted);font-size:13px}
+.toast.bad{border-color:rgba(251,113,133,.45)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+<symbol id="mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5v.3"/></symbol>
+<symbol id="err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+<symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></symbol>
+<symbol id="wp" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 8.5l3.5 10 2.5-7 2.5 7 3.5-10M7.5 8.5h3.5"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+<symbol id="health" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 12h3l2-4 2 8 2-4h1"/></symbol>
+<symbol id="min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+<symbol id="max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+</svg>
+
+<div class="doc">
+<h1>Direction B: Rail and master–detail</h1>
+<p class="lede">The closest to today's app, with the least risk. A slim icon rail, one global status strip that is the same on every page, and master–detail views. Dashboard and Stack merge into one <b>Stack</b> page; job progress lives in the strip, so nothing pushes the page down.</p>
+<div class="facts">
+<div class="fact"><h2>Layout idea</h2><ul><li>64 px rail: Stack, Sites, Logs; Settings at the bottom</li><li>A 44 px status strip: one chip per service (dot, name, version), Start/Stop all, and a 2 px progress line plus job text</li><li>Lists at left (340 px), detail at right with tabs: Overview, Config, Versions, Logs</li></ul></div>
+<div class="fact"><h2>Takes from Studio</h2><ul><li>Master–detail: pick on the left, work on the right (studio-01)</li><li>Tabs inside the object (studio-04/05)</li><li>Toasts with an action for errors (studio-02)</li><li>Compact chrome: more room for content</li></ul></div>
+<div class="fact"><h2>Keeps from WSV</h2><ul><li>Today's pages and test ids map 1:1 (Dashboard→Stack overview)</li><li>Versions card with upstream checks; Install per version</li><li>The <code>fix:</code> command, now in the toast with Copy</li><li>Ink theme as is; the violet line marks selection</li></ul></div>
+<div class="fact"><h2>NSH 0.10.1 risk: <span class="risk-low">low</span></h2><ul><li>Shell change only: rail + strip replace the sidebar and <code>job_bar</code></li><li>Tabs: <code>nsh_base::Tabs</code>; toasts: <code>ToastStack</code>; optional resizable split: <code>h_resizable</code></li><li>Ink check: passes. Rail icons need labels as tooltips (<code>Tooltip</code>) for accessibility</li></ul></div>
+</div>
+</div>
+
+<p class="cap"><b>B1 · Stack, PHP selected, Versions tab</b>. PHP 8.5.1 is installing: the strip shows the job and its progress line on every page.</p>
+<div class="stage"><div class="fit"><div class="win">
+ <nav class="rail">
+  <div class="mark"><i>W</i></div>
+  <div class="rb on"><svg class="i"><use href="#layers"/></svg></div>
+  <div class="rb"><svg class="i"><use href="#globe"/></svg></div>
+  <div class="rb"><svg class="i"><use href="#file"/></svg></div>
+  <div style="flex:1"></div>
+  <div class="rb"><svg class="i"><use href="#gear"/></svg></div>
+ </nav>
+ <section class="main">
+  <div class="strip">
+   <span class="chip"><span class="dot ok"></span><b>Nginx</b><span class="mono">1.29.4</span></span>
+   <span class="chip"><span class="dot ok"></span><b>PHP</b><span class="mono">8.4.16</span></span>
+   <span class="chip"><span class="dot ok"></span><b>MySQL</b><span class="mono">8.4.7</span></span>
+   <span class="chip"><span class="dot ok"></span><b>Valkey</b><span class="mono">8.1.4</span></span>
+   <span class="chip"><span class="dot"></span>Redis</span>
+   <span class="chip"><span class="dot ring"></span>Mailpit</span>
+   <span style="flex:1"></span>
+   <span class="job"><svg class="i s spin"><use href="#refresh"/></svg>Installing PHP 8.5.1 · 62%</span>
+   <span class="btn sm"><svg class="i s"><use href="#play"/></svg>Start all</span>
+   <span class="btn sm"><svg class="i s"><use href="#stop"/></svg>Stop all</span>
+   <div class="prog"><i></i></div>
+  </div>
+  <div class="caption"><span><svg class="i"><use href="#min"/></svg></span><span><svg class="i"><use href="#max"/></svg></span><span><svg class="i"><use href="#x"/></svg></span></div>
+  <div class="md">
+   <div class="list">
+    <div class="lh"><h2>Stack</h2><span class="pill ok"><span class="dot ok"></span>4 of 6</span></div>
+    <div class="li"><span class="tile sm">NG</span><span class="lbl"><b>Nginx</b><small>1.29.4 · :80 :443</small></span><span class="dot ok"></span></div>
+    <div class="li on"><span class="tile sm">PHP</span><span class="lbl"><b>PHP</b><small>8.4.16 · :9000–9003</small></span><span class="dot ok"></span></div>
+    <div class="li"><span class="tile sm">MY</span><span class="lbl"><b>MySQL</b><small>8.4.7 · :3306</small></span><span class="dot ok"></span></div>
+    <div class="li"><span class="tile sm">VK</span><span class="lbl"><b>Valkey</b><small>8.1.4 · :6379</small></span><span class="dot ok"></span></div>
+    <div class="li"><span class="tile sm">RD</span><span class="lbl"><b>Redis</b><small>8.2.2 · Valkey is used</small></span><span class="dot"></span></div>
+    <div class="li"><span class="tile sm">MP</span><span class="lbl"><b>Mailpit</b><small>not installed</small></span><span class="btn sm">Install</span></div>
+    <div style="flex:1"></div>
+    <div class="li" style="border-top:1px solid var(--border);border-bottom:0"><span class="lbl"><b style="font-size:13px">Supervisor</b><small>keeping 4 running</small></span><span class="toggle on"></span></div>
+   </div>
+   <div class="detail">
+    <div class="dh"><h1>PHP</h1><span class="pill ok"><span class="dot ok"></span>Running · 4 workers</span><span class="mono">C:\tools\php\php-default → php-8.4.16</span><span style="flex:1"></span>
+     <span class="btn"><svg class="i"><use href="#file"/></svg>php.ini</span><span class="btn"><svg class="i"><use href="#refresh"/></svg>Restart</span><span class="btn"><svg class="i"><use href="#stop"/></svg>Stop</span></div>
+    <div class="tabs"><span>Overview</span><span>Config</span><span class="on">Versions</span><span>Logs</span></div>
+    <div class="dbody">
+     <div class="card" style="max-width:1180px">
+      <div class="ch"><h3>Versions</h3><span class="muted" style="font-size:13px">Catalog checked 14:02 · upstream php.net</span><span class="btn ghost sm"><svg class="i s"><use href="#refresh"/></svg>Check</span></div>
+      <div class="vt h"><span></span><span>Version</span><span>Branch</span><span>State</span><span></span></div>
+      <div class="vt"><span class="dot ok"></span><span class="mono" style="color:var(--text)">8.4.16</span><span class="muted">8.4 · active support</span><span><span class="pill ok">Active</span></span><span class="end"></span></div>
+      <div class="vt"><span class="dot ring" style="border-color:var(--accent-line)"></span><span class="mono" style="color:var(--text)">8.5.1</span><span class="muted">8.5 · newest</span><span style="display:flex;align-items:center;gap:10px"><span class="bar"><i></i></span><span class="muted" style="font-size:12.5px">Downloading 19 of 31 MB</span></span><span class="end"><span class="btn sm ghost">Cancel</span></span></div>
+      <div class="vt"><span class="dot"></span><span class="mono" style="color:var(--text)">8.3.29</span><span class="muted">8.3 · security only</span><span class="muted">Installed</span><span class="end"><span class="btn sm">Use</span><span class="ib"><svg class="i"><use href="#trash"/></svg></span></span></div>
+      <div class="vt"><span class="dot ring"></span><span class="mono">8.2.30</span><span class="muted">8.2 · security only</span><span class="muted">In catalog</span><span class="end"><span class="btn sm"><svg class="i s"><use href="#down"/></svg>Install</span></span></div>
+      <div class="vt" style="color:var(--muted)"><span></span><span class="mono">8.4.17</span><span>8.4 · upstream</span><span>Newer upstream, not in catalog yet</span><span class="end faint" style="font-size:12px">needs a wsv release</span></div>
+     </div>
+     <p class="faint" style="font-size:12.5px;margin:12px 2px 0">Installs are SHA-256 verified against the catalog built into wsv. A running PHP is held by the supervisor while switching.</p>
+    </div>
+   </div>
+  </div>
+ </section>
+</div></div></div>
+
+<p class="cap"><b>B2 · Sites, client-shop selected</b>. Starting Valkey failed: the toast names the cause and carries the <code>fix:</code> command.</p>
+<div class="stage"><div class="fit"><div class="win">
+ <nav class="rail">
+  <div class="mark"><i>W</i></div>
+  <div class="rb"><svg class="i"><use href="#layers"/></svg></div>
+  <div class="rb on"><svg class="i"><use href="#globe"/></svg></div>
+  <div class="rb"><svg class="i"><use href="#file"/></svg></div>
+  <div style="flex:1"></div>
+  <div class="rb"><svg class="i"><use href="#gear"/></svg></div>
+ </nav>
+ <section class="main">
+  <div class="strip">
+   <span class="chip"><span class="dot ok"></span><b>Nginx</b><span class="mono">1.29.4</span></span>
+   <span class="chip"><span class="dot ok"></span><b>PHP</b><span class="mono">8.4.16</span></span>
+   <span class="chip"><span class="dot ok"></span><b>MySQL</b><span class="mono">8.4.7</span></span>
+   <span class="chip"><span class="dot bad"></span><b>Valkey</b><span class="mono" style="color:var(--bad)">failed</span></span>
+   <span class="chip"><span class="dot ok"></span><b>Redis</b><span class="mono">8.2.2</span></span>
+   <span class="chip"><span class="dot ring"></span>Mailpit</span>
+   <span style="flex:1"></span>
+   <span class="btn sm"><svg class="i s"><use href="#play"/></svg>Start all</span>
+   <span class="btn sm"><svg class="i s"><use href="#stop"/></svg>Stop all</span>
+  </div>
+  <div class="caption"><span><svg class="i"><use href="#min"/></svg></span><span><svg class="i"><use href="#max"/></svg></span><span><svg class="i"><use href="#x"/></svg></span></div>
+  <div class="md">
+   <div class="detail">
+    <div class="lh" style="padding:0 20px"><h2>Sites</h2><span class="field" style="width:260px;height:30px;color:var(--faint)"><svg class="i s" style="margin-right:8px"><use href="#search"/></svg>Filter sites</span><span class="btn primary"><svg class="i"><use href="#plus"/></svg>New site</span></div>
+    <div class="st h"><span>Name</span><span>Address</span><span>PHP</span><span>HTTPS</span><span>Type</span></div>
+    <div class="st on"><span style="display:flex;gap:10px;align-items:center"><span class="dot ok"></span>client-shop</span><span class="mono">client-shop.test</span><span class="mono">8.4</span><span><svg class="i s" style="color:var(--ok)"><use href="#lock"/></svg></span><span class="muted">WordPress</span></div>
+    <div class="st"><span style="display:flex;gap:10px;align-items:center"><span class="dot ok"></span>mapsteps</span><span class="mono">mapsteps.test</span><span class="mono">8.4</span><span class="faint">—</span><span class="muted">Static</span></div>
+    <div class="st"><span style="display:flex;gap:10px;align-items:center"><span class="dot warn"></span>acme-docs</span><span class="mono">acme-docs.test</span><span class="mono">8.2</span><span class="faint">—</span><span class="muted">PHP</span></div>
+    <div class="st"><span style="display:flex;gap:10px;align-items:center"><span class="dot ok"></span>plugin-lab</span><span class="mono">plugin-lab.test</span><span class="mono">8.4</span><span><svg class="i s" style="color:var(--ok)"><use href="#lock"/></svg></span><span class="muted">WordPress</span></div>
+   </div>
+   <div class="pane">
+    <div class="dh" style="padding:20px 20px 0"><span class="tile">CS</span><div><h1 style="font-size:18px">client-shop</h1><span class="mono">https://client-shop.test</span></div><span style="flex:1"></span><span class="ib box"><svg class="i"><use href="#more"/></svg></span></div>
+    <div style="display:flex;gap:8px;padding:16px 20px"><span class="btn" style="flex:1;justify-content:center"><svg class="i"><use href="#ext"/></svg>Open site</span><span class="btn" style="flex:1;justify-content:center"><svg class="i"><use href="#wp"/></svg>WP Admin</span><span class="btn"><svg class="i"><use href="#folder"/></svg></span></div>
+    <div class="tabs" style="padding:0 20px"><span class="on">Details</span><span>PHP</span><span>Database</span><span>Logs</span></div>
+    <div style="padding:16px 20px">
+     <div class="card">
+      <div class="kv"><span>Folder</span><span class="mono">C:\www\client-shop</span><span class="ib"><svg class="i"><use href="#copy"/></svg></span></div>
+      <div class="kv"><span>Database</span><span class="mono">wp_client_shop</span><span class="ib"><svg class="i"><use href="#copy"/></svg></span></div>
+      <div class="kv"><span>PHP</span><span class="mono">8.4.16 · :9002</span><span class="btn sm">Change</span></div>
+      <div class="kv"><span>HTTPS</span><span class="muted">Local certificate</span><span class="toggle on"></span></div>
+      <div class="kv"><span>WordPress</span><span class="mono">6.9 · admin</span><span class="btn sm">Reset password</span></div>
+      <div class="kv"><span>Access</span><span class="muted">This computer only</span><span class="btn sm">Change</span></div>
+     </div>
+     <div style="margin-top:16px;display:flex;justify-content:flex-end"><span class="btn danger sm"><svg class="i s"><use href="#trash"/></svg>Delete site…</span></div>
+    </div>
+   </div>
+  </div>
+  <div class="toast bad" style="width:460px"><svg class="i" style="color:var(--bad);margin-top:2px"><use href="#err"/></svg><div style="flex:1"><b style="font-weight:500">Valkey could not start</b><div class="muted" style="font-size:13px">Port 6379 is in use by Redis (pid 18220).</div><div class="well" style="margin-top:8px;display:flex;align-items:center;padding:6px 10px"><span style="flex:1"><span style="color:var(--faint)">fix:</span> wsv stack stop redis</span><svg class="i s"><use href="#copy"/></svg></div><div style="display:flex;gap:8px;margin-top:10px"><span class="btn sm">Stop Redis and retry</span><span class="btn ghost sm">Valkey logs</span></div></div><span class="ib" style="width:22px;height:22px"><svg class="i s"><use href="#x"/></svg></span></div>
+ </section>
+</div></div></div>
+
+<p class="cap">Narrow windows: the detail pane becomes a full-width page with a back arrow; the strip drops versions, then hides names (dots + tooltips).</p>
+<script>
+function fit(){document.querySelectorAll('.fit').forEach(function(f){var w=f.firstElementChild,s=Math.min(1,f.clientWidth/w.offsetWidth);w.style.transform='scale('+s+')';f.style.height=(w.offsetHeight*s)+'px'})}
+addEventListener('resize',fit);fit();
+</script>
+</body></html>

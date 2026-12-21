@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WSV redesign: Direction A, Control room</title>
+<link rel="stylesheet" href="ink.css">
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;max-width:1440px;margin:0 auto}
+.svc{display:grid;grid-template-columns:22px 1.3fr 1fr .8fr 1fr 150px;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--border);font-size:14px}
+.svc.h{border-top:0;color:var(--faint);font-size:12px;font-weight:600;padding:10px 16px}
+.svc .act{display:flex;gap:4px;justify-content:flex-end}
+.svc.dim{color:var(--faint)}
+.act-row{display:flex;gap:12px;padding:10px 16px;border-top:1px solid var(--border);font-size:13px}
+.act-row:first-child{border-top:0}
+.act-row time{font:12px var(--mono);color:var(--faint);width:44px;flex:none}
+.kv{display:grid;grid-template-columns:150px 1fr auto;align-items:center;gap:12px;padding:13px 16px;border-top:1px solid var(--border)}
+.kv:first-child{border-top:0}.kv>span:first-child{color:var(--muted);font-size:13px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px;max-width:1240px;margin:0 auto}
+.stack{display:flex;flex-direction:column;gap:20px}
+.crumb{color:var(--faint);font-weight:400}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+<symbol id="mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5v.3"/></symbol>
+<symbol id="err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+<symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></symbol>
+<symbol id="wp" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 8.5l3.5 10 2.5-7 2.5 7 3.5-10M7.5 8.5h3.5"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+<symbol id="health" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 12h3l2-4 2 8 2-4h1"/></symbol>
+<symbol id="min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+<symbol id="max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+</svg>
+
+<div class="doc">
+<h1>Direction A: Control room</h1>
+<p class="lede">The sidebar lists the things you manage, not the pages. Every service and every site is a row with its status dot, so the state of the whole stack is visible from every screen, and one click opens any object.</p>
+<div class="facts">
+<div class="fact"><h2>Layout idea</h2><ul><li>Sidebar of objects: a <b>Stack</b> group (six services) and a <b>Sites</b> group, each row with a dot, version and hover actions</li><li>A context header per object: name and state at left, one violet primary at right</li><li>Overview replaces Dashboard: services table, sites, recent activity</li><li>Logs and Settings move to the sidebar footer</li></ul></div>
+<div class="fact"><h2>Takes from Studio</h2><ul><li>Sites in the sidebar with a status per site (studio-01)</li><li>Per-site header with Open site / WP Admin and a ⋯ menu with shortcuts (studio-03)</li><li>Bottom-right toasts for results and errors (studio-02)</li><li>Row-level start/stop on hover</li></ul></div>
+<div class="fact"><h2>Keeps from WSV</h2><ul><li>Ink theme, hairlines, one violet accent; gradient only on the W</li><li>Mono for versions, ports and paths</li><li>Six services, versions and config stay first-class (Studio has no stack view)</li><li><code>fix:</code> lines on errors, the tray, the test ids</li></ul></div>
+<div class="fact"><h2>NSH 0.10.1 risk: <span class="risk-med">medium</span></h2><ul><li>The store's page becomes a selection (<code>Page::Service(id)</code>, <code>Page::Site(name)</code>), which touches every page</li><li>⋯ menu: <code>nsh_base::Menu</code>/<code>ContextMenu</code>; toasts: <code>ToastStack</code>; shortcuts: ambient <code>on_key</code></li><li>Ink check: passes. No fills on groups, no shadows (overlays use an opaque fill + #333 hairline)</li></ul></div>
+</div>
+</div>
+
+<p class="cap"><b>A1 · Overview</b> at 1920×1032. Nginx just restarted: the result is a toast, not a notice that pushes the page.</p>
+<div class="stage"><div class="fit"><div class="win">
+ <aside class="side">
+  <div class="brand"><div class="mark"><i>W</i></div><b>wsv</b></div>
+  <div class="row on"><svg class="i"><use href="#grid"/></svg><span class="grow">Overview</span></div>
+  <div class="group">STACK <span class="faint">4 of 6</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">Nginx</span><span class="meta">1.29.4</span></div>
+  <div class="row hover"><span class="dot ok"></span><span class="grow" style="color:var(--text)">PHP</span><span class="hov"><span class="ib" style="width:22px;height:22px"><svg class="i s"><use href="#refresh"/></svg></span><span class="ib" style="width:22px;height:22px"><svg class="i s"><use href="#stop"/></svg></span></span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">MySQL</span><span class="meta">8.4.7</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">Valkey</span><span class="meta">8.1.4</span></div>
+  <div class="row"><span class="dot"></span><span class="grow">Redis</span><span class="meta">yields</span></div>
+  <div class="row"><span class="dot ring"></span><span class="grow">Mailpit</span><span class="meta">not installed</span></div>
+  <div class="group">SITES <span class="ib" style="width:20px;height:20px"><svg class="i s"><use href="#plus"/></svg></span></div>
+  <div class="row"><span class="tile sm">CS</span><span class="grow">client-shop</span><span class="dot ok"></span></div>
+  <div class="row"><span class="tile sm">MS</span><span class="grow">mapsteps</span><span class="dot ok"></span></div>
+  <div class="row"><span class="tile sm">AD</span><span class="grow">acme-docs</span><span class="dot"></span></div>
+  <div class="row"><span class="tile sm">PL</span><span class="grow">plugin-lab</span><span class="dot ok"></span></div>
+  <div class="foot">
+   <div class="row"><svg class="i"><use href="#file"/></svg><span class="grow">Logs</span></div>
+   <div class="row"><svg class="i"><use href="#gear"/></svg><span class="grow">Settings</span><span class="meta">0.2.0</span></div>
+  </div>
+ </aside>
+ <section class="main">
+  <div class="head"><span class="title">Overview</span><span class="pill ok"><span class="dot ok"></span>4 of 6 running</span>
+   <span style="flex:1"></span>
+   <span class="btn ghost"><svg class="i"><use href="#health"/></svg>Test Nginx config</span>
+   <span class="btn"><svg class="i"><use href="#stop"/></svg>Stop all</span>
+   <span class="btn primary"><svg class="i"><use href="#plus"/></svg>New site</span>
+  </div>
+  <div class="caption"><span><svg class="i"><use href="#min"/></svg></span><span><svg class="i"><use href="#max"/></svg></span><span><svg class="i"><use href="#x"/></svg></span></div>
+  <div class="body">
+   <div class="cols">
+    <div class="card">
+     <div class="ch"><h3>Services</h3><span class="mono">127.0.0.1</span></div>
+     <div class="svc h"><span></span><span>Service</span><span>Version</span><span>Port</span><span>Up</span><span></span></div>
+     <div class="svc"><span class="dot ok"></span><span>Nginx</span><span class="mono">1.29.4</span><span class="mono">80, 443</span><span class="muted">just now</span><span class="act"><span class="ib"><svg class="i"><use href="#ext"/></svg></span><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+     <div class="svc"><span class="dot ok"></span><span>PHP</span><span class="mono">8.4.16</span><span class="mono">9000–9003</span><span class="muted">2 h 14 m</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+     <div class="svc"><span class="dot ok"></span><span>MySQL</span><span class="mono">8.4.7</span><span class="mono">3306</span><span class="muted">3 d</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+     <div class="svc"><span class="dot ok"></span><span>Valkey</span><span class="mono">8.1.4</span><span class="mono">6379</span><span class="muted">2 h 14 m</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+     <div class="svc dim"><span class="dot"></span><span>Redis</span><span class="mono">8.2.2</span><span class="mono">6379</span><span>Valkey is used</span><span class="act"><span class="btn sm">Start</span></span></div>
+     <div class="svc dim"><span class="dot ring"></span><span>Mailpit</span><span class="mono">—</span><span class="mono">1025, 8025</span><span>not installed</span><span class="act"><span class="btn sm"><svg class="i s"><use href="#down"/></svg>Install</span></span></div>
+     <div class="act-row" style="justify-content:space-between;color:var(--muted)"><span>Supervisor <span class="pill ok" style="margin-left:6px"><span class="dot ok"></span>keeping 4</span></span><span class="mono">C:\tools · configs in C:\ProgramData</span></div>
+    </div>
+    <div class="stack">
+     <div class="card">
+      <div class="ch"><h3>Sites</h3><span class="muted" style="font-size:13px">4</span></div>
+      <div class="rows">
+       <div><span class="tile sm">CS</span><span class="lbl"><b>client-shop</b><small class="mono">https://client-shop.test</small></span><span class="pill ok">WP 6.9</span><span class="ib"><svg class="i"><use href="#ext"/></svg></span></div>
+       <div><span class="tile sm">MS</span><span class="lbl"><b>mapsteps</b><small class="mono">http://mapsteps.test</small></span><span class="pill">static</span><span class="ib"><svg class="i"><use href="#ext"/></svg></span></div>
+       <div><span class="tile sm">AD</span><span class="lbl"><b>acme-docs</b><small class="mono">http://acme-docs.test</small></span><span class="pill warn">PHP 8.2 stopped</span><span class="ib"><svg class="i"><use href="#ext"/></svg></span></div>
+       <div><span class="tile sm">PL</span><span class="lbl"><b>plugin-lab</b><small class="mono">https://plugin-lab.test</small></span><span class="pill ok">WP 6.9</span><span class="ib"><svg class="i"><use href="#ext"/></svg></span></div>
+      </div>
+     </div>
+     <div class="card">
+      <div class="ch"><h3>Activity</h3><span class="btn ghost sm">Logs</span></div>
+      <div>
+       <div class="act-row"><time>14:32</time><span class="dot ok" style="margin-top:7px"></span><span>Nginx restarted <span class="faint">· config OK</span></span></div>
+       <div class="act-row"><time>14:30</time><span class="dot ok" style="margin-top:7px"></span><span>Site <b>client-shop</b> created with HTTPS</span></div>
+       <div class="act-row"><time>12:18</time><span class="dot warn" style="margin-top:7px"></span><span>Supervisor restarted PHP after an exit <span class="faint">(code 255)</span></span></div>
+       <div class="act-row"><time>12:16</time><span class="dot ok" style="margin-top:7px"></span><span>Started all · 4 services</span></div>
+      </div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div class="toast"><svg class="i" style="color:var(--ok);margin-top:2px"><use href="#check"/></svg><div style="flex:1"><b style="font-weight:500">Nginx restarted</b><div class="muted" style="font-size:13px">nginx -t passed · 4 sites served</div></div><span class="ib" style="width:22px;height:22px"><svg class="i s"><use href="#x"/></svg></span></div>
+ </section>
+</div></div></div>
+
+<p class="cap"><b>A2 · Site: client-shop</b>. Its ⋯ menu is open. The "Served by" card links the site back to the services it depends on.</p>
+<div class="stage"><div class="fit"><div class="win">
+ <aside class="side">
+  <div class="brand"><div class="mark"><i>W</i></div><b>wsv</b></div>
+  <div class="row"><svg class="i"><use href="#grid"/></svg><span class="grow">Overview</span></div>
+  <div class="group">STACK <span class="faint">4 of 6</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">Nginx</span><span class="meta">1.29.4</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">PHP</span><span class="meta">8.4.16</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">MySQL</span><span class="meta">8.4.7</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">Valkey</span><span class="meta">8.1.4</span></div>
+  <div class="row"><span class="dot"></span><span class="grow">Redis</span><span class="meta">yields</span></div>
+  <div class="row"><span class="dot ring"></span><span class="grow">Mailpit</span><span class="meta">not installed</span></div>
+  <div class="group">SITES <span class="ib" style="width:20px;height:20px"><svg class="i s"><use href="#plus"/></svg></span></div>
+  <div class="row on"><span class="tile sm">CS</span><span class="grow">client-shop</span><span class="dot ok"></span></div>
+  <div class="row"><span class="tile sm">MS</span><span class="grow">mapsteps</span><span class="dot ok"></span></div>
+  <div class="row"><span class="tile sm">AD</span><span class="grow">acme-docs</span><span class="dot"></span></div>
+  <div class="row"><span class="tile sm">PL</span><span class="grow">plugin-lab</span><span class="dot ok"></span></div>
+  <div class="foot">
+   <div class="row"><svg class="i"><use href="#file"/></svg><span class="grow">Logs</span></div>
+   <div class="row"><svg class="i"><use href="#gear"/></svg><span class="grow">Settings</span><span class="meta">0.2.0</span></div>
+  </div>
+ </aside>
+ <section class="main">
+  <div class="head"><span class="title"><span class="crumb">Sites /</span> client-shop</span><span class="pill ok"><span class="dot ok"></span>Serving</span><span class="mono">https://client-shop.test</span>
+   <span style="flex:1"></span>
+   <span class="btn"><svg class="i"><use href="#wp"/></svg>WP Admin</span>
+   <span class="btn primary"><svg class="i"><use href="#ext"/></svg>Open site</span>
+   <span class="ib box" style="background:var(--selected);border-color:var(--border3)"><svg class="i"><use href="#more"/></svg></span>
+  </div>
+  <div class="caption"><span><svg class="i"><use href="#min"/></svg></span><span><svg class="i"><use href="#max"/></svg></span><span><svg class="i"><use href="#x"/></svg></span></div>
+  <div class="body">
+   <div class="grid2">
+    <div class="card">
+     <div class="ch"><h3>Site</h3><span class="tag">WordPress 6.9</span></div>
+     <div>
+      <div class="kv"><span>Address</span><span class="mono" style="color:var(--text)">https://client-shop.test</span><span class="ib"><svg class="i"><use href="#copy"/></svg></span></div>
+      <div class="kv"><span>Folder</span><span class="mono">C:\www\client-shop</span><span class="btn sm"><svg class="i s"><use href="#folder"/></svg>Open</span></div>
+      <div class="kv"><span>Database</span><span class="mono">wp_client_shop · root@127.0.0.1:3306</span><span class="ib"><svg class="i"><use href="#copy"/></svg></span></div>
+      <div class="kv"><span>PHP</span><span><span class="seg"><span>8.2</span><span>8.3</span><span class="on">8.4</span><span>8.5</span></span></span><span class="faint" style="font-size:12px">port 9002</span></div>
+      <div class="kv"><span>HTTPS</span><span class="muted" style="font-size:13px">Local certificate, trusted by Windows</span><span class="toggle on"></span></div>
+      <div class="kv"><span>Access</span><span class="muted" style="font-size:13px">This computer only</span><span class="btn sm">Change</span></div>
+     </div>
+    </div>
+    <div class="stack">
+     <div class="card">
+      <div class="ch"><h3>Served by</h3></div>
+      <div class="rows">
+       <div><span class="dot ok"></span><span class="lbl"><b>Nginx 1.29.4</b><small class="mono">sites\client-shop.conf</small></span><span class="btn ghost sm">Config</span></div>
+       <div><span class="dot ok"></span><span class="lbl"><b>PHP 8.4.16</b><small class="mono">127.0.0.1:9002</small></span><span class="btn ghost sm">Logs</span></div>
+       <div><span class="dot ok"></span><span class="lbl"><b>MySQL 8.4.7</b><small class="mono">wp_client_shop · 38 tables</small></span><span class="btn ghost sm">Logs</span></div>
+      </div>
+     </div>
+     <div class="card" style="border-color:rgba(251,113,133,.22)">
+      <div class="rows"><div><span class="lbl"><b>Delete site</b><small>Removes the folder, database, Nginx config and hosts entry.</small></span><span class="btn danger sm"><svg class="i s"><use href="#trash"/></svg>Delete…</span></div></div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div class="menu" style="right:20px;top:48px">
+   <div class="on"><svg class="i"><use href="#ext"/></svg>Open site<span class="kbd">Ctrl O</span></div>
+   <div><svg class="i"><use href="#wp"/></svg>WP Admin<span class="kbd">Ctrl Shift O</span></div>
+   <div><svg class="i"><use href="#braces"/></svg>Open in VS Code</div>
+   <div><svg class="i"><use href="#folder"/></svg>Open folder</div>
+   <div><svg class="i"><use href="#db"/></svg>Copy database credentials</div>
+   <hr>
+   <div><svg class="i"><use href="#file"/></svg>Site logs</div>
+   <div style="color:var(--bad)"><svg class="i"><use href="#trash"/></svg>Delete site…</div>
+  </div>
+ </section>
+</div></div></div>
+
+<p class="cap"><b>A3 · Overview at 1000×800</b>. Under 1200 px the columns stack and the sidebar drops versions; the header keeps one primary and folds the rest into ⋯. Under 900 px the sidebar collapses to dots and tiles only.</p>
+<div class="stage" style="max-width:1048px"><div class="fit"><div class="win narrow">
+ <aside class="side" style="width:212px">
+  <div class="brand"><div class="mark"><i>W</i></div><b>wsv</b></div>
+  <div class="row on"><svg class="i"><use href="#grid"/></svg><span class="grow">Overview</span></div>
+  <div class="group">STACK <span class="faint">4 of 6</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">Nginx</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">PHP</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">MySQL</span></div>
+  <div class="row"><span class="dot ok"></span><span class="grow">Valkey</span></div>
+  <div class="row"><span class="dot"></span><span class="grow">Redis</span></div>
+  <div class="row"><span class="dot ring"></span><span class="grow">Mailpit</span></div>
+  <div class="group">SITES <span class="ib" style="width:20px;height:20px"><svg class="i s"><use href="#plus"/></svg></span></div>
+  <div class="row"><span class="tile sm">CS</span><span class="grow">client-shop</span><span class="dot ok"></span></div>
+  <div class="row"><span class="tile sm">MS</span><span class="grow">mapsteps</span><span class="dot ok"></span></div>
+  <div class="row"><span class="tile sm">AD</span><span class="grow">acme-docs</span><span class="dot"></span></div>
+  <div class="row"><span class="tile sm">PL</span><span class="grow">plugin-lab</span><span class="dot ok"></span></div>
+  <div class="foot">
+   <div class="row"><svg class="i"><use href="#file"/></svg><span class="grow">Logs</span></div>
+   <div class="row"><svg class="i"><use href="#gear"/></svg><span class="grow">Settings</span></div>
+  </div>
+ </aside>
+ <section class="main">
+  <div class="head"><span class="title">Overview</span><span class="pill ok"><span class="dot ok"></span>4 of 6</span>
+   <span style="flex:1"></span>
+   <span class="btn primary"><svg class="i"><use href="#plus"/></svg>New site</span>
+   <span class="ib box"><svg class="i"><use href="#more"/></svg></span>
+  </div>
+  <div class="caption"><span><svg class="i"><use href="#min"/></svg></span><span><svg class="i"><use href="#max"/></svg></span><span><svg class="i"><use href="#x"/></svg></span></div>
+  <div class="body" style="padding:20px 24px;display:flex;flex-direction:column;gap:16px">
+   <div class="card">
+    <div class="ch"><h3>Services</h3><span class="btn sm"><svg class="i s"><use href="#stop"/></svg>Stop all</span></div>
+    <div class="svc h" style="grid-template-columns:22px 1fr 1fr 110px"><span></span><span>Service</span><span>Version</span><span></span></div>
+    <div class="svc" style="grid-template-columns:22px 1fr 1fr 110px"><span class="dot ok"></span><span>Nginx</span><span class="mono">1.29.4 · :80</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+    <div class="svc" style="grid-template-columns:22px 1fr 1fr 110px"><span class="dot ok"></span><span>PHP</span><span class="mono">8.4.16 · :9000</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+    <div class="svc" style="grid-template-columns:22px 1fr 1fr 110px"><span class="dot ok"></span><span>MySQL</span><span class="mono">8.4.7 · :3306</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+    <div class="svc" style="grid-template-columns:22px 1fr 1fr 110px"><span class="dot ok"></span><span>Valkey</span><span class="mono">8.1.4 · :6379</span><span class="act"><span class="ib"><svg class="i"><use href="#refresh"/></svg></span><span class="ib"><svg class="i"><use href="#stop"/></svg></span></span></div>
+    <div class="svc dim" style="grid-template-columns:22px 1fr 1fr 110px"><span class="dot"></span><span>Redis</span><span>Valkey is used</span><span class="act"><span class="btn sm">Start</span></span></div>
+    <div class="svc dim" style="grid-template-columns:22px 1fr 1fr 110px"><span class="dot ring"></span><span>Mailpit</span><span>not installed</span><span class="act"><span class="btn sm">Install</span></span></div>
+   </div>
+   <div class="card">
+    <div class="ch"><h3>Sites</h3><span class="muted" style="font-size:13px">4</span></div>
+    <div class="rows">
+     <div><span class="tile sm">CS</span><span class="lbl"><b>client-shop</b><small class="mono">https://client-shop.test</small></span><span class="pill ok">WP 6.9</span><span class="ib"><svg class="i"><use href="#ext"/></svg></span></div>
+     <div><span class="tile sm">MS</span><span class="lbl"><b>mapsteps</b><small class="mono">http://mapsteps.test</small></span><span class="pill">static</span><span class="ib"><svg class="i"><use href="#ext"/></svg></span></div>
+    </div>
+   </div>
+  </div>
+ </section>
+</div></div></div>
+<script>
+function fit(){document.querySelectorAll('.fit').forEach(function(f){var w=f.firstElementChild,s=Math.min(1,f.clientWidth/w.offsetWidth);w.style.transform='scale('+s+')';f.style.height=(w.offsetHeight*s)+'px'})}
+addEventListener('resize',fit);fit();
+</script>
+</body></html>
