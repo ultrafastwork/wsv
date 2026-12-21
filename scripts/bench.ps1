@@ -7,7 +7,7 @@
     Builds the release binary, then times read-only commands. Nothing is
     started or stopped: the numbers reflect the stack's current state, so run
     it once with the stack up and once with it down (see the budgets in
-    ai-docs/plans/RUST_REWRITE_PLAN.md and the last numbers in README.md).
+    .agents/plans/RUST_REWRITE_PLAN.md and the last numbers in README.md).
 
 .PARAMETER Installed
     Also time the globally installed wsv (from `cargo install`), to compare a

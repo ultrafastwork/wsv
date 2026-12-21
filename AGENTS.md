@@ -60,7 +60,7 @@ wsv completions <pwsh|bash|zsh|fish>
 
 ## Rust Workspace
 
-The master plan is `ai-docs/plans/RUST_REWRITE_PLAN.md`; each session does the next unfinished phase.
+The master plan is `.agents/plans/RUST_REWRITE_PLAN.md`; each session does the next unfinished phase.
 The original Node.js implementation was removed at the Phase 6 cutover; git history before that commit has it if you need to check old behavior.
 
 ### Layout
@@ -164,46 +164,17 @@ pwsh scripts/bench.ps1                     # needs hyperfine (scoop install hype
 
 ### After Completing Tasks
 
-Follow this **3-step process** for progress handoff and agent prompt:
+Agent files live in `.agents/` (tracked): `plans/`, `prompts/`, `tasks/`, `analysis/`, `skills/`. Screenshots go to `.agents/screenshots/` (git-ignored: per session, kept locally only). Git history is the archive: no versioned copies.
 
-#### Step 1: UPDATE (Current Session)
+1. **Update the Progress Handoff**
+   - File: `.agents/tasks/PROGRESS_HANDOFF.md`
+   - Replace the previous session's content with this session's: decisions, what was done, what was verified, what is still to do, notes
+   - Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`
 
-1. **Update Progress Handoff**
-   - File: `ai-docs/progress-handoffs/PROGRESS_HANDOFF.md`
-   - Document what was completed in the current session
-   - Include: tasks completed, files modified, current state
-
-2. **Update Agent Prompt**
-   - File: `ai-docs/prompts/AGENT_PROMPT.md`
-   - Update based on user's instructions for next session
+2. **Update the Agent Prompt**
+   - File: `.agents/prompts/AGENT_PROMPT.md`
+   - Write the user's instructions for the next session
    - If no instructions provided, write: "Waiting for user's instruction."
-
-#### Step 2: ARCHIVE (Preserve Current Session)
-
-After updating, copy both files to archived versions:
-
-- **Naming format**: `{filename}_v{version}+{incremental}.md`
-- **Version**: Taken from `version` under `[workspace.package]` in the root `Cargo.toml` (e.g., `0.1.0`)
-- **Incremental**: +1 from the previous archive number
-
-**Examples**:
-- `PROGRESS_HANDOFF.md` → `PROGRESS_HANDOFF_v0.1.0+1.md`
-- `AGENT_PROMPT.md` → `AGENT_PROMPT_v0.1.0+1.md`
-- Next archive: `PROGRESS_HANDOFF_v0.1.0+2.md`, etc.
-
-#### Step 3: RENEW (Prepare for Next Session)
-
-After archiving, **reset the main files** for the next AI agent session:
-
-1. **Renew Progress Handoff** (`PROGRESS_HANDOFF.md`)
-   - Clear previous session content
-   - Prepare fresh template for next session
-
-2. **Renew Agent Prompt** (`AGENT_PROMPT.md`)
-   - Write user's instructions for the next AI agent
-   - If no instructions provided: "Waiting for user's instruction."
-
----
 
 3. **Update README.md**
    - Update user-facing documentation when necessary
@@ -262,19 +233,20 @@ After pushing changes to GitHub, provide a copyable prompt for the next AI agent
 
 ```
 Please execute the instructions in:
-ai-docs/prompts/AGENT_PROMPT.md
+.agents/prompts/AGENT_PROMPT.md
 ```
 
 ## Project Structure
 
 ```
 wsv/
-├── ai-docs/
+├── .agents/
+│   ├── analysis/             # Design reviews, research, mockups
 │   ├── plans/                # RUST_REWRITE_PLAN.md
-│   ├── progress-handoffs/    # Session progress tracking
-│   │   └── PROGRESS_HANDOFF.md
-│   └── prompts/              # Agent instructions
-│       └── AGENT_PROMPT.md
+│   ├── prompts/              # AGENT_PROMPT.md: the next session's instructions
+│   ├── tasks/                # PROGRESS_HANDOFF.md: the last session
+│   ├── skills/
+│   └── screenshots/          # git-ignored
 ├── catalog/stacks.json       # Stack catalog
 ├── crates/                   # wsv-core, wsv-cli, wsv-gui
 ├── scripts/bench.ps1         # Benchmarks

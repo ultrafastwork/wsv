@@ -6,3 +6,6 @@ node_modules
 tmp
 logs
 /target
+
+# Agent screenshots: per session, kept locally only
+.agents/screenshots/

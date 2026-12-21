@@ -1,0 +1,22 @@
+# Agent Prompt
+
+## Instructions for Next AI Agent
+
+> [!IMPORTANT]
+> Read `AGENTS.md` first. It contains the global project rules and conventions.
+
+> [!IMPORTANT]
+> Always use PowerShell 7 (`pwsh`), never Windows PowerShell (`powershell.exe`), both in code and in commands.
+
+> [!IMPORTANT]
+> Keep every stack (Nginx, PHP, MySQL 8, Redis, Valkey, Mailpit) on its newest version, and keep all crates on their latest versions, including major updates.
+
+## Task
+
+Waiting for user's instruction.
+
+## Context
+
+- `wsv-gui` was redesigned as Direction A, "Control room", and released as v0.3.0 (see `.agents/tasks/PROGRESS_HANDOFF.md`; screenshots, local only, in `.agents/screenshots/design-review-wsv-after/`).
+- Open: MySQL 8.4.13.1 and the 9.7 LTS line are not in the catalog; the tray's optional site list (ask the user first).
+- To drive the real window, start `wsv-gui` from the app's terminal panel, not the agent's shell (its windows stay hidden); see the handoff's Notes.

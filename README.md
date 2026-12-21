@@ -377,7 +377,7 @@ The `macOS` GitHub Actions workflow runs the tests and a full stack run (install
 
 ## Development
 
-The Cargo workspace: `crates/wsv-core` (all logic; OS code only in `src/platform/`), `crates/wsv-cli` (the `wsv` binary: clap and output) and `crates/wsv-gui` (the desktop app). See [AGENTS.md](AGENTS.md) for the rules and [ai-docs/plans/RUST_REWRITE_PLAN.md](ai-docs/plans/RUST_REWRITE_PLAN.md) for the plan.
+The Cargo workspace: `crates/wsv-core` (all logic; OS code only in `src/platform/`), `crates/wsv-cli` (the `wsv` binary: clap and output) and `crates/wsv-gui` (the desktop app). See [AGENTS.md](AGENTS.md) for the rules and [.agents/plans/RUST_REWRITE_PLAN.md](.agents/plans/RUST_REWRITE_PLAN.md) for the plan.
 
 ```pwsh
 cargo run -p wsv-cli -- stack status
