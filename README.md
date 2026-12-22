@@ -4,6 +4,8 @@
 
 Manage a local web stack (Nginx, PHP FastCGI, MySQL, and optionally Redis or Valkey, and Mailpit) on Windows 11 from a fast CLI (`wsv`) and a native desktop app (`wsv-gui`). Both are written in Rust and share one core.
 
+Website: <https://wsv.ultrafast.work>
+
 ## Requirements
 
 - Windows 11
