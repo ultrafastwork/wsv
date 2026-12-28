@@ -14,8 +14,8 @@ use crate::pages;
 use crate::store::{Notice, Page, Store, Subject, Tone, UpdateState, store};
 use crate::ui::theme::{self as colors, size};
 use crate::ui::{
-    Variant, btn_sm, group_label, icon, icon_btn_sized, icons, mono, monogram, muted, ring_dot,
-    row_label, row_meta, sidebar_row, site_mark, spinner,
+    Variant, btn_sm, bubble, group_label, icon, icon_btn_sized, icons, mono, monogram, muted,
+    ring_dot, row_label, row_meta, sidebar_row, site_mark, spinner,
 };
 use nsh_core::desktop::Shortcut;
 use nsh_core::element::AdaptiveColor;
@@ -534,6 +534,9 @@ fn footer(store: Store) -> impl IntoElement {
         .pt(px(10.0))
         .border_t_1()
         .border_color(colors::BORDER)
+        // A newer wsv, above the rows, so it stands out without taking the
+        // page's primary color.
+        .child(update_button(store))
         .child(
             railed(sidebar_row(logs))
                 .test_id("side-logs")
@@ -554,23 +557,132 @@ fn footer(store: Store) -> impl IntoElement {
                     || row_meta(wsv_core::VERSION),
                 )),
         )
-        // A newer wsv: a link to Settings, where it installs.
-        .child(dynamic(move || match store.update.get() {
-            UpdateState::Available(o) if mode() != Mode::Rail => nsh_base::button()
-                .test_id("update-available")
-                .mt_1()
-                .px(px(size::ROW_PAD_X))
-                .py_1()
-                .on_press(move || store.open(Page::Settings))
+}
+
+/// A newer wsv: one press installs it and restarts the app, with its
+/// progress on the button. A copy that can't replace itself (`cargo
+/// install`) gets a button to Settings, which says why. Only its glyph and a
+/// dot stay on the rail.
+fn update_button(store: Store) -> impl IntoElement {
+    let installable = signal(false);
+    let backend = store.backend();
+    spawn(async move {
+        if let Ok(r) = blocking(move || backend.can_update()).await {
+            installable.set(r.is_ok());
+        }
+    });
+    let offer = computed(move || match store.update.get() {
+        UpdateState::Available(o) => Some(o),
+        _ => None,
+    });
+    let version = move || offer.with(|o| o.as_ref().map(|o| o.version.clone()).unwrap_or_default());
+    let updating = computed(move || store.busy_on(&Subject::Wsv));
+    let fraction = move || store.job.with(|j| j.as_ref().and_then(|j| j.fraction));
+    let label = move || {
+        if updating.get() {
+            match fraction() {
+                Some(f) => format!("Downloading {:.0}%", f * 100.0),
+                None => "Updating…".to_owned(),
+            }
+        } else if installable.get() {
+            "Update & restart".to_owned()
+        } else {
+            "Update available".to_owned()
+        }
+    };
+    let tip = move || {
+        if installable.get() {
+            format!("Install wsv {} and restart the app", version())
+        } else {
+            format!("wsv {}: see Settings", version())
+        }
+    };
+    when(
+        move || offer.with(Option::is_some) || updating.get(),
+        move || {
+            view()
+                .mb(px(6.0))
+                .tooltip(bubble(tip).into_element())
                 .child(
-                    text(format!("Update to v{} →", o.version))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors::ACCENT_TEXT),
+                    nsh_base::button()
+                        .test_id("update-available")
+                        .accessibility_label(move || Some(SharedString::from(label())))
+                        .relative()
+                        .overflow_hidden()
+                        .h(px(size::ROW_HEIGHT))
+                        .px(px(size::ROW_PAD_X - 1.0))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(size::ROW_GAP))
+                        .rounded(px(size::BUTTON_RADIUS))
+                        .bg(colors::CONTROL)
+                        .border_1()
+                        .border_color(colors::BORDER_STRONG)
+                        .transition()
+                        .hover(|s| {
+                            s.bg(colors::CONTROL_HOVER)
+                                .border_color(colors::BORDER_HOVER)
+                        })
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(colors::RING))
+                        .active(|s| s.opacity(0.75))
+                        .style_when(move || mode() == Mode::Rail, |s| s.justify_center().px_0())
+                        // Another job runs: the update waits for it.
+                        .disabled(move || store.busy())
+                        .on_press(move || match untracked(|| offer.get()) {
+                            Some(o) if untracked(|| installable.get()) => store.install_update(o),
+                            _ => store.open(Page::Settings),
+                        })
+                        .child(dynamic(move || {
+                            if updating.get() {
+                                spinner(13.0, colors::ACCENT_TEXT).into_element()
+                            } else {
+                                icon(icons::DOWNLOAD, 14.0, colors::ACCENT_TEXT).into_element()
+                            }
+                        }))
+                        .child(when(
+                            move || mode() != Mode::Rail,
+                            move || {
+                                text(label)
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .number_of_lines(1)
+                                    .text_size(px(size::BUTTON_TEXT))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(colors::ACCENT_TEXT)
+                            },
+                        ))
+                        .child(when(
+                            move || mode() != Mode::Rail && !updating.get(),
+                            move || row_meta(version),
+                        ))
+                        .child(when(
+                            move || mode() == Mode::Rail && !updating.get(),
+                            || {
+                                view()
+                                    .absolute()
+                                    .top(px(5.0))
+                                    .right(px(7.0))
+                                    .size(px(6.0))
+                                    .rounded_full()
+                                    .bg(colors::ACCENT_TEXT)
+                            },
+                        ))
+                        // The download, along the button's bottom edge.
+                        .child(when(
+                            move || updating.get() && fraction().is_some(),
+                            move || {
+                                view()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .bottom(px(0.0))
+                                    .h(px(2.0))
+                                    .w(move || relative(fraction().unwrap_or(0.0).clamp(0.0, 1.0)))
+                                    .bg(colors::ACCENT_LINE)
+                            },
+                        )),
                 )
-                .into_element(),
-            _ => view().into_element(),
-        }))
+        },
+    )
 }
 
 fn ink(on: bool) -> AdaptiveColor {

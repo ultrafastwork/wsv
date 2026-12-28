@@ -198,8 +198,8 @@ pub fn ibtn_sm(
         .child(label_text(label, size::BUTTON_SMALL_TEXT, ink))
 }
 
-/// The tooltip bubble of a glyph-only button.
-fn bubble(label: &'static str) -> View {
+/// A tooltip's bubble.
+pub fn bubble(label: impl IntoReactive<SharedString>) -> View {
     view()
         .px_2()
         .py_1()

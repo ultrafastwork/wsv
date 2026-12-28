@@ -54,6 +54,8 @@ pub enum Subject {
     All,
     Service(ServiceKind),
     Site(String),
+    /// wsv itself: its update.
+    Wsv,
 }
 
 /// A job in progress, as the screen shows it.
@@ -477,7 +479,7 @@ impl Store {
     pub fn install_update(self, offer: Offer) {
         let title = format!("Update wsv to {}", offer.version);
         self.run_job_then(
-            Subject::None,
+            Subject::Wsv,
             title,
             move |b, r| b.install_update(&offer, r),
             nsh_core::element::desktop::restart,

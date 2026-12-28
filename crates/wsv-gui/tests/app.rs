@@ -46,6 +46,8 @@ struct Fake {
     settings: Mutex<Settings>,
     /// Updates the test pushes, taken by the first subscription.
     feed: Mutex<Option<mpsc::Receiver<Update>>>,
+    /// This copy can't update itself (not a release install).
+    fixed: bool,
     /// The document root chosen (`None`: the default).
     root: Mutex<Option<String>>,
     /// A newer wsv the release feed offers.
@@ -156,6 +158,9 @@ impl Backend for Fake {
     }
 
     fn can_update(&self) -> Result<(), Error> {
+        if self.fixed {
+            return Err(Error::new("This copy was not installed from a release."));
+        }
         Ok(())
     }
 
@@ -972,15 +977,45 @@ fn versions_say_whether_a_newer_release_exists() {
 }
 
 #[test]
+fn a_newer_wsv_installs_from_the_sidebar() {
+    let fake = Arc::new(Fake {
+        newer: Mutex::new(Some("9.9.9")),
+        ..Fake::default()
+    });
+    let mut app = start(fake.clone());
+    app.wait_for("text:Update & restart").unwrap();
+    app.wait_for("text:9.9.9").unwrap();
+    app.press("id:update-available").unwrap();
+    wait_for_call(&mut app, &fake, "update 9.9.9");
+    app.wait_for("text:wsv 9.9.9 is installed: restarting.")
+        .unwrap();
+}
+
+#[test]
+fn a_copy_that_cannot_update_itself_says_why_in_settings() {
+    let fake = Arc::new(Fake {
+        newer: Mutex::new(Some("9.9.9")),
+        fixed: true,
+        ..Fake::default()
+    });
+    let mut app = start(fake.clone());
+    app.wait_for("text:Update available").unwrap();
+    app.press("id:update-available").unwrap();
+    app.wait_for("text:This copy was not installed from a release.")
+        .unwrap();
+    assert!(!fake.calls().iter().any(|c| c.starts_with("update ")));
+}
+
+#[test]
 fn a_newer_wsv_shows_and_installs_from_settings() {
     let fake = Arc::new(Fake {
         newer: Mutex::new(Some("9.9.9")),
         ..Fake::default()
     });
     let mut app = start(fake.clone());
-    // The check runs at launch; the sidebar links to Settings.
-    app.wait_for("text:Update to v9.9.9 →").unwrap();
-    app.press("id:update-available").unwrap();
+    // The check runs at launch.
+    app.wait_for("id:update-available").unwrap();
+    app.press("id:side-settings").unwrap();
     app.wait_for("text:Update available").unwrap();
     app.wait_for("id:install-update").unwrap();
     app.wait_for("text:Install 9.9.9 and restart").unwrap();
@@ -1004,13 +1039,13 @@ fn a_release_published_later_is_found_in_the_background() {
     *fake.newer.lock().unwrap() = Some("9.9.9");
     app.fast_forward(Duration::from_secs(60 * 60)).unwrap();
     wait_for_checks(&mut app, &fake, 2);
-    app.wait_for("text:Update to v9.9.9 →").unwrap();
+    app.wait_for("text:Update & restart").unwrap();
     app.wait_for("text:Update available").unwrap();
 
     *fake.offline.lock().unwrap() = true;
     app.fast_forward(Duration::from_secs(60 * 60)).unwrap();
     wait_for_checks(&mut app, &fake, 3);
-    assert!(app.shows("Update to v9.9.9 →"));
+    assert!(app.shows("Update & restart"));
     assert!(app.shows("Update available"));
     assert!(!app.shows("Couldn't check"));
 
