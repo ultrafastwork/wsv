@@ -185,12 +185,12 @@ impl Drop for ScHandle {
     }
 }
 
-fn wide(s: &OsStr) -> Vec<u16> {
+pub(super) fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 /// Read a NUL-terminated UTF-16 string from a fixed buffer.
-fn from_wide_buf(buf: &[u16]) -> String {
+pub(super) fn from_wide_buf(buf: &[u16]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..len])
 }
@@ -892,7 +892,7 @@ pub fn quote_arg(arg: &str) -> String {
 ///
 /// # Safety
 /// `F` must be the function's exact `extern "system"` signature.
-unsafe fn system_fn<F: Copy>(dll: &str, name: &std::ffi::CStr) -> Option<F> {
+pub(super) unsafe fn system_fn<F: Copy>(dll: &str, name: &std::ffi::CStr) -> Option<F> {
     debug_assert_eq!(size_of::<F>(), size_of::<usize>());
     let wdll = wide(OsStr::new(dll));
     // SAFETY: NUL-terminated name; System32 DLLs only.

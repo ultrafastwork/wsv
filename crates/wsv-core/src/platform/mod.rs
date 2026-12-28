@@ -12,6 +12,10 @@ use std::time::SystemTime;
 mod windows;
 #[cfg(windows)]
 pub use windows::*;
+#[cfg(windows)]
+mod windows_install;
+#[cfg(windows)]
+pub use windows_install::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;

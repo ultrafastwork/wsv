@@ -68,6 +68,8 @@ pub enum Command {
     /// The supervisor (wsvd): keeps started services running, restarting the ones that stop
     #[command(subcommand)]
     Supervisor(SupervisorCommand),
+    /// Remove wsv itself: its folder, PATH entry and Start Menu shortcut (sites, databases and stacks stay)
+    Uninstall(UninstallArgs),
     /// Print a shell completion script, e.g. `wsv completions pwsh | Out-String | Invoke-Expression`
     Completions {
         #[arg(value_enum)]
@@ -76,6 +78,28 @@ pub enum Command {
     // The internal `php-watchdog`, `hosts-helper` and `wsvd` commands are
     // handled before clap, by `wsv_core::internal::dispatch` (shared with
     // wsv-gui).
+}
+
+#[derive(Debug, Args)]
+pub struct UninstallArgs {
+    /// Also delete wsv's data folder: settings, logs, and the list of your sites (not the sites)
+    #[arg(long)]
+    pub remove_data: bool,
+    /// Also delete the stored MySQL root password (MySQL keeps it)
+    #[arg(long)]
+    pub remove_mysql_password: bool,
+    /// Also remove the local certificate authority (browsers then warn about HTTPS sites)
+    #[arg(long)]
+    pub remove_ca: bool,
+    /// Also remove the hosts entries of wsv's sites (their addresses then stop working)
+    #[arg(long)]
+    pub remove_hosts: bool,
+    /// Show what would be removed, and change nothing
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Don't ask; elevate (UAC) for the hosts file if needed
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -519,6 +543,16 @@ mod tests {
             }))
         ));
         assert!(Cli::try_parse_from(["wsv", "config", "ca", "--trust", "--untrust"]).is_err());
+    }
+
+    #[test]
+    fn parses_uninstall() {
+        let cli = Cli::try_parse_from(["wsv", "uninstall", "--yes", "--remove-ca"]).unwrap();
+        let Some(Command::Uninstall(a)) = cli.command else {
+            panic!("not uninstall");
+        };
+        assert!(a.yes && a.remove_ca);
+        assert!(!a.remove_data && !a.remove_mysql_password && !a.remove_hosts && !a.dry_run);
     }
 
     #[test]

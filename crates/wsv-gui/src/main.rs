@@ -35,7 +35,11 @@ fn main() -> ExitCode {
         ),
         platform::AppOptions {
             title: "wsv".to_owned(),
-            app_id: "dev.wsv.gui".to_owned(),
+            // Another id: a test copy that runs beside the installed app.
+            app_id: std::env::var("WSV_GUI_APP_ID")
+                .ok()
+                .filter(|id| !id.trim().is_empty())
+                .unwrap_or_else(|| wsv_gui::update::APP_ID.to_owned()),
             size: (960, 680),
             single_instance: true,
             ..Default::default()

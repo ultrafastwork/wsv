@@ -9,6 +9,7 @@ mod prompt;
 mod site;
 mod stack;
 mod supervisor;
+mod uninstall;
 
 use clap::{CommandFactory, Parser};
 use cli::{Cli, Command, CompletionShell};
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
         Command::Site(cmd) => site::run(cmd, &Config::load(), out),
         Command::Config(cmd) => config::run(cmd, &Config::load(), out),
         Command::Supervisor(cmd) => supervisor::run(cmd, &Config::load(), out),
+        Command::Uninstall(args) => uninstall::run(&args, &Config::load(), out),
         Command::Completions { shell } => {
             let shell = match shell {
                 CompletionShell::Pwsh => clap_complete::Shell::PowerShell,

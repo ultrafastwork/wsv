@@ -25,9 +25,7 @@ use wsv_core::{Error, Reporter};
 pub const REPO: &str = "ultrafastwork/wsv";
 /// The app's id in the manifest.
 pub const APP_ID: &str = "dev.wsv.gui";
-/// The file that marks a folder as wsv's own install, which an update
-/// replaces as a whole.
-pub const MARKER: &str = ".wsv-app";
+pub use wsv_core::uninstall::MARKER;
 /// The release key's public half (`nsh keygen`'s `.pub`).
 const PUBLIC_KEY: &str = include_str!("../../../assets/release-key.pub");
 /// A manifest or signature is small.
@@ -139,8 +137,10 @@ pub fn installation() -> Result<(PathBuf, Installation), Error> {
     Ok((dir, inst))
 }
 
-/// Deletes what an earlier update could not (the old exes, in use then).
+/// Deletes what an earlier update could not (the old exes, in use then),
+/// and corrects wsv's version in Windows' installed apps.
 pub fn clean_up() {
+    wsv_core::uninstall::refresh_installed_app();
     if let Ok((_, inst)) = installation() {
         inst.remove_leftovers();
     }

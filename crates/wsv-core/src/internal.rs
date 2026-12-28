@@ -31,7 +31,7 @@ pub enum Internal {
     PhpWatchdog(WatchdogArgs),
     HostsHelper {
         action: Action,
-        host: String,
+        hosts: Vec<String>,
         file: PathBuf,
     },
     Supervisor,
@@ -54,19 +54,17 @@ pub fn watchdog_command(a: &WatchdogArgs) -> Vec<OsString> {
     ]
 }
 
-/// Arguments of the elevated hosts edit: `hosts-helper add <host> --file <path>`.
-pub fn hosts_helper_command(action: Action, host: &str, file: &Path) -> Vec<String> {
+/// Arguments of the elevated hosts edit:
+/// `hosts-helper add <host>... --file <path>`.
+pub fn hosts_helper_command(action: Action, hosts: &[&str], file: &Path) -> Vec<String> {
     let verb = match action {
         Action::Add => "add",
         Action::Remove => "remove",
     };
-    vec![
-        HOSTS_HELPER.into(),
-        verb.into(),
-        host.into(),
-        "--file".into(),
-        file.to_string_lossy().into_owned(),
-    ]
+    let mut args: Vec<String> = vec![HOSTS_HELPER.into(), verb.into()];
+    args.extend(hosts.iter().map(|&h| h.to_owned()));
+    args.extend(["--file".into(), file.to_string_lossy().into_owned()]);
+    args
 }
 
 /// The internal command in `args` (without the program name), `None` when
@@ -147,15 +145,25 @@ fn parse_watchdog(args: &[OsString]) -> Result<WatchdogArgs, String> {
 }
 
 fn parse_hosts_helper(args: &[OsString]) -> Result<Internal, String> {
-    let [verb, host, rest @ ..] = args else {
-        return Err("usage: hosts-helper <add|remove> <host> --file <path>".into());
+    let names = args
+        .iter()
+        .skip(1)
+        .take_while(|a| !a.to_string_lossy().starts_with("--"))
+        .count();
+    let ([verb, rest @ ..], 1..) = (args, names) else {
+        return Err("usage: hosts-helper <add|remove> <host>... --file <path>".into());
     };
+    let (hosts, rest) = rest.split_at(names);
     let action = match verb.to_str() {
         Some("add") => Action::Add,
         Some("remove") => Action::Remove,
         _ => return Err(format!("unknown action: {}", verb.to_string_lossy())),
     };
-    let host = host.to_str().ok_or("the host name is not valid text")?;
+    let hosts = hosts
+        .iter()
+        .map(|h| h.to_str().map(str::to_owned))
+        .collect::<Option<Vec<String>>>()
+        .ok_or("a host name is not valid text")?;
     let opts = options(rest, &["file"])?;
     let file = opts
         .iter()
@@ -164,7 +172,7 @@ fn parse_hosts_helper(args: &[OsString]) -> Result<Internal, String> {
         .ok_or("--file is required")?;
     Ok(Internal::HostsHelper {
         action,
-        host: host.to_owned(),
+        hosts,
         file,
     })
 }
@@ -174,15 +182,17 @@ pub fn run(cmd: &Internal) -> i32 {
     match cmd {
         Internal::PhpWatchdog(a) => watchdog::run(a),
         Internal::Supervisor => crate::supervisor::run(),
-        Internal::HostsHelper { action, host, file } => {
-            match hosts::run_helper(file, host, *action) {
-                Ok(_) => 0,
-                Err(e) => {
-                    eprintln!("{e}");
-                    EXIT_USAGE
-                }
+        Internal::HostsHelper {
+            action,
+            hosts,
+            file,
+        } => match hosts::run_helper(file, hosts, *action) {
+            Ok(_) => 0,
+            Err(e) => {
+                eprintln!("{e}");
+                EXIT_USAGE
             }
-        }
+        },
     }
 }
 
@@ -224,7 +234,7 @@ mod tests {
     fn hosts_helper_round_trip() {
         let file = Path::new(r"C:\Windows\System32\drivers\etc\hosts");
         for action in [Action::Add, Action::Remove] {
-            let args: Vec<OsString> = hosts_helper_command(action, "blog.test", file)
+            let args: Vec<OsString> = hosts_helper_command(action, &["blog.test", "a.test"], file)
                 .into_iter()
                 .map(OsString::from)
                 .collect();
@@ -232,7 +242,7 @@ mod tests {
                 parse(&args).unwrap().unwrap(),
                 Internal::HostsHelper {
                     action,
-                    host: "blog.test".into(),
+                    hosts: vec!["blog.test".into(), "a.test".into()],
                     file: file.to_path_buf(),
                 }
             );
@@ -335,6 +345,7 @@ mod tests {
         for bad in [
             &["hosts-helper"][..],
             &["hosts-helper", "add"],
+            &["hosts-helper", "add", "--file", "hosts"],
             &["hosts-helper", "edit", "a.test", "--file", "hosts"],
             &["hosts-helper", "add", "a.test"],
             &["hosts-helper", "add", "a.test", "--log", "x"],

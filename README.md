@@ -20,7 +20,7 @@ Install the latest release (no admin rights needed) from PowerShell 7:
 irm https://raw.githubusercontent.com/ultrafastwork/wsv/main/scripts/install.ps1 | iex
 ```
 
-It downloads `wsv-<version>-windows-x86_64.zip` from the [releases](https://github.com/ultrafastwork/wsv/releases), checks its SHA-256 against the release's `latest.json`, and unpacks `wsv.exe` and `wsv-gui.exe` into `%LOCALAPPDATA%\Programs\wsv`. It also adds that folder to your `PATH` (new terminals) and adds a **wsv** Start Menu shortcut. Run it again to repair an install. Both executables carry the wsv icon ([assets/wsv.ico](assets/wsv.ico)).
+It downloads `wsv-<version>-windows-x86_64.zip` from the [releases](https://github.com/ultrafastwork/wsv/releases), checks its SHA-256 against the release's `latest.json`, and unpacks `wsv.exe` and `wsv-gui.exe` into `%LOCALAPPDATA%\Programs\wsv`. It also adds that folder to your `PATH` (new terminals) and adds a **wsv** Start Menu shortcut and an entry in Windows' **Settings > Apps > Installed apps**. Run it again to repair an install. Both executables carry the wsv icon ([assets/wsv.ico](assets/wsv.ico)).
 
 ### Updates
 
@@ -32,6 +32,31 @@ The desktop app checks for a newer wsv when it starts, then again every hour whi
 It never installs an older version. Services keep running during an update. A running `wsv.exe` (the PHP watchdog, wsvd) keeps its old copy until it restarts. The app restarts an outdated wsvd at launch, and the next PHP restart picks up the new watchdog.
 
 A release also brings the newest stack versions, because the catalog of versions and checksums is built into wsv. See [Keeping the stacks current](#keeping-the-stacks-current).
+
+### Uninstall
+
+```pwsh
+wsv uninstall             # shows what goes and what stays, then asks (--dry-run only shows it)
+```
+
+Or press **Uninstall** in Windows' **Settings > Apps > Installed apps**. If wsv no longer runs, this script does the same without it:
+
+```pwsh
+irm https://raw.githubusercontent.com/ultrafastwork/wsv/main/scripts/uninstall.ps1 | iex
+```
+
+It closes the app, stops `wsvd` and PHP (which runs under wsv's watchdog), and deletes `%LOCALAPPDATA%\Programs\wsv`, its `PATH` entry, its Start Menu shortcut and its entry in the installed apps. Only a folder holding wsv's `.wsv-app` file is deleted. Other running services keep running; `wsv stack stop` stops them first.
+
+Your sites, their databases, the stacks in `C:/tools` and their configuration in `C:/ProgramData` always stay. wsv's own leftovers stay too, unless you tick them or name them:
+
+| Option | Also removes |
+|---|---|
+| `--remove-data` | wsv's data folder `%LOCALAPPDATA%\wsv`: settings, logs and the list of your sites (not the sites) |
+| `--remove-mysql-password` | The MySQL root password in Windows Credential Manager (MySQL keeps it, so note it down) |
+| `--remove-ca` | The local certificate authority; browsers then warn about your HTTPS sites |
+| `--remove-hosts` | The hosts entries of your sites (asks for administrator rights) |
+
+`--yes` skips the question. The script has the same options: `-RemoveData`, `-RemoveMysqlPassword`, `-RemoveCa`, `-RemoveHosts`, `-Yes`, `-DryRun`.
 
 ### From source
 

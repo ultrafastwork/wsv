@@ -23,7 +23,9 @@ pub use ui::theme::{APPEARANCE, tokens};
 
 use backend::Backend;
 use nsh_core::desktop::{QuitMode, TitleBarOptions, TitleBarStyle, WindowAttributes};
-use nsh_core::element::desktop::{WindowRef, current_window, on_reopen, set_quit_mode, window};
+use nsh_core::element::desktop::{
+    WindowRef, current_window, on_reopen, quit, set_quit_mode, window,
+};
 use nsh_core::prelude::*;
 use nsh_core::{Points, Size};
 use std::sync::Arc;
@@ -115,8 +117,18 @@ pub fn App(props: AppProps) -> impl IntoElement {
     // The supervisor, if the settings start it; then its push, if it runs.
     store.start_up();
     store.check_update();
+    // The uninstaller asks this copy to quit.
+    let quit_signal = stored(
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| wsv_core::platform::QuitSignal::new(exe.parent()?)),
+    );
     let tick = stored(0_u32);
     set_interval(POLL_EVERY, move || {
+        if quit_signal.with(|s| s.as_ref().is_some_and(|s| s.requested())) {
+            quit();
+            return;
+        }
         let n = tick.with(|t| {
             *t = t.wrapping_add(1);
             *t

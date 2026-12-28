@@ -318,7 +318,7 @@ pub fn edit(
             if !allow_elevation {
                 return Err(HostsError::NeedsAdmin);
             }
-            elevate(&path, host, action)?;
+            elevate(&path, &[host], action)?;
             match action {
                 Action::Add => Change::Added,
                 Action::Remove => Change::Removed,
@@ -341,13 +341,13 @@ pub fn edit(
     Ok(change)
 }
 
-fn elevate(path: &Path, host: &str, action: Action) -> Result<(), HostsError> {
+fn elevate(path: &Path, hosts: &[&str], action: Action) -> Result<(), HostsError> {
     let exe = std::env::current_exe().map_err(|e| {
         HostsError::Failed(Error::new(format!(
             "Could not find the wsv executable: {e}"
         )))
     })?;
-    let args = crate::internal::hosts_helper_command(action, host, path);
+    let args = crate::internal::hosts_helper_command(action, hosts, path);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match platform::run_elevated(&exe, &args) {
         Ok(0) => Ok(()),
@@ -361,11 +361,57 @@ fn elevate(path: &Path, host: &str, action: Action) -> Result<(), HostsError> {
     }
 }
 
+/// Leaves in `names` the ones the hosts file maps (to any of wsv's addresses).
+pub fn keep_listed(cfg: &Config, names: &mut Vec<String>) {
+    let content = read(&hosts_path(cfg)).unwrap_or_default();
+    names.retain(|n| is_valid_hostname(n) && has_any_host(&content, n));
+}
+
+/// Remove several hosts at once, with one UAC prompt if it takes one.
+pub fn remove_many(cfg: &Config, hosts: &[String]) -> Result<()> {
+    let path = hosts_path(cfg);
+    let names: Vec<&str> = hosts.iter().map(String::as_str).collect();
+    let by_hand = || {
+        format!(
+            "Remove {} from {} as administrator.",
+            names.join(", "),
+            path.display()
+        )
+    };
+    if let Some(bad) = names.iter().find(|h| !is_valid_hostname(h)) {
+        return Err(Error::new(format!("Invalid host name: {bad}")));
+    }
+    let direct = names
+        .iter()
+        .try_for_each(|h| apply_direct(&path, h, Action::Remove).map(|_| ()));
+    match direct {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            elevate(&path, &names, Action::Remove).map_err(|e| {
+                Error::new(e.into_error(Action::Remove, "", &path).message).hint(by_hand())
+            })?;
+        }
+        Err(e) => {
+            return Err(
+                Error::new(format!("Could not update {}: {e}", path.display())).hint(by_hand()),
+            );
+        }
+    }
+    let content = read(&path)?;
+    match names.iter().find(|h| has_any_host(&content, h)) {
+        Some(left) => Err(Error::new(format!(
+            "The hosts file changed, but {left} is still listed."
+        ))
+        .hint(by_hand())),
+        None => Ok(()),
+    }
+}
+
 /// Entry point of the elevated `wsv hosts-helper`. Only edits a file named
-/// `hosts`, and only the line for one valid host name.
-pub fn run_helper(path: &Path, host: &str, action: Action) -> Result<Change> {
-    if !is_valid_hostname(host) {
-        return Err(Error::new(format!("Invalid host name: {host}")));
+/// `hosts`, and only the lines for valid host names.
+pub fn run_helper(path: &Path, hosts: &[String], action: Action) -> Result<()> {
+    if let Some(bad) = hosts.iter().find(|h| !is_valid_hostname(h)) {
+        return Err(Error::new(format!("Invalid host name: {bad}")));
     }
     if !path
         .file_name()
@@ -373,8 +419,11 @@ pub fn run_helper(path: &Path, host: &str, action: Action) -> Result<Change> {
     {
         return Err(Error::new(format!("Not a hosts file: {}", path.display())));
     }
-    apply_direct(path, host, action)
-        .map_err(|e| Error::new(format!("Could not update {}: {e}", path.display())))
+    for host in hosts {
+        apply_direct(path, host, action)
+            .map_err(|e| Error::new(format!("Could not update {}: {e}", path.display())))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -478,16 +527,17 @@ mod tests {
             Change::AlreadyPresent
         );
         assert!(exists(&path, "s.local").unwrap());
-        assert_eq!(
-            run_helper(&path, "s.local", Action::Remove).unwrap(),
-            Change::Removed
-        );
+        let one = |h: &str| vec![h.to_owned()];
+        let two = ["s.local".to_owned(), "t.local".to_owned()];
+        run_helper(&path, &two, Action::Add).unwrap();
+        assert!(exists(&path, "t.local").unwrap());
+        run_helper(&path, &two, Action::Remove).unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "127.0.0.1 localhost\r\n"
         );
-        assert!(run_helper(&dir.join("other"), "s.local", Action::Add).is_err());
-        assert!(run_helper(&path, "bad name", Action::Add).is_err());
+        assert!(run_helper(&dir.join("other"), &one("s.local"), Action::Add).is_err());
+        assert!(run_helper(&path, &one("bad name"), Action::Add).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

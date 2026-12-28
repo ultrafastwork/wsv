@@ -82,3 +82,14 @@ pub fn select_from(message: &str, options: &[&str], start: usize) -> Answer<usiz
             .map(|o| o.index),
     )
 }
+
+/// Tick any of `options` (none at first); returns their indexes.
+#[cfg(windows)]
+pub fn select_many(message: &str, options: Vec<String>) -> Answer<Vec<usize>> {
+    answer(
+        inquire::MultiSelect::new(message, options)
+            .with_help_message("Space ticks one, Enter goes on")
+            .raw_prompt()
+            .map(|picked| picked.into_iter().map(|o| o.index).collect()),
+    )
+}
