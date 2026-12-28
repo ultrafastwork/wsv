@@ -510,8 +510,8 @@ mod tests {
             )
         };
         assert_eq!(mysql("macos-x86_64"), (Some("8.4.11".into()), 1));
-        assert_eq!(mysql("macos-aarch64"), (Some("8.4.13".into()), 1));
-        assert_eq!(mysql(WIN), (Some("8.4.13".into()), 1));
+        assert_eq!(mysql("macos-aarch64"), (Some("8.4.13.1".into()), 1));
+        assert_eq!(mysql(WIN), (Some("8.4.13.1".into()), 1));
     }
 
     #[test]
