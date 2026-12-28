@@ -73,7 +73,7 @@ before the Phase 6 commit. Since Phase 6 the global `wsv` and `wsv-gui` are the 
 The user's real stack is installed at `C:/tools/nginx`, `C:/tools/php` and `C:/tools/mysql`, with configs in `C:/ProgramData/{nginx,php,MySQL}` and sites in `C:/www`.
 
 - Read-only commands (`status`, `list`, `info`) may run against the real stack.
-- `start`/`stop`/`restart` against the real stack are fine because that is their normal use. Leave services in the state you found them.
+- `start`/`stop`/`restart` against the real stack: ask the user first, every time (the user's decision, 2026-12-28; they work with it daily). Leave services in the state you found them.
 - **`install`, `use`, `site create` and `site delete` must be tested against a sandbox first.** Override the env vars to point at `C:\tools\wsv-sandbox\...`. The core must support those overrides, including the config directories. Never delete or overwrite anything under the real paths during testing without asking the user.
 
 ## Feature parity checklist
