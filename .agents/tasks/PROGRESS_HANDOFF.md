@@ -1,6 +1,6 @@
 # Progress Handoff
 
-## Current Session: DONE (only wsv's own sites are sites; the generated admin password is shown; lower-case names; released as v0.3.3). The update button is on `main`, not released
+## Current Session: DONE (only wsv's own sites are sites; the generated admin password is shown; lower-case names; released as v0.3.3; the update button released as v0.3.4)
 
 Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
@@ -17,14 +17,14 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 - fmt, clippy `-D warnings` (Windows, Linux, macOS targets): clean. Tests: 8 + 159 + 19 + 40 passed for v0.3.3; the GUI's are 19 + 42 with the update button.
 - Update button in a real window (a throwaway build with a faked update, sandbox data, its own app id), at 1920, 1000 and 800 wide, idle and downloading: `.agents/screenshots/update-button.png` (local). Not run: a real update through it.
-- Release v0.3.3: dry run first, then published; `latest.json` of the latest release says 0.3.3.
+- Release v0.3.3: dry run first, then published; `latest.json` of the latest release said 0.3.3. v0.3.4: the same way; the feed says 0.3.4.
 - Sandbox CLI: `site create WP` made `www/wp`; a folder of the user's was not listed, and create over it and delete of it were refused; a site without its record was still listed and deleted.
 - Live, read-only: `site list` shows only `wp`; `site info multay-one` is refused.
 - Site creation through the installed 0.3.2 GUI (`http://wp.local`, `D:/projects/wp`) worked; front page, a post, REST API and the login page load.
 
 ### Still to do
 
-- Release 0.3.4 with the update button; ask first.
+- Not tried: a real update through the new button (the first is from 0.3.4 to whatever comes next).
 - Not checked: the password toast in a real window (only headless), and a full GUI create with the installer on this build (the sandbox needs port 80, which the live Nginx holds).
 - Not in the catalog: the MySQL 9.7 LTS line.
 - Optional: the tray's site list (ask first); download updates in the background; "Skip this version"; `wsv self-update` for CLI-only users; an uninstaller.
