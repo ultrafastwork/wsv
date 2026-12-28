@@ -29,8 +29,7 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 ### Still to do
 
 - Not tried: a real update through the new button (the first can be 0.3.4 to 0.3.5).
-- Not in the catalog: the MySQL 9.7 LTS line.
-- Optional: the tray's site list (ask first); download updates in the background; "Skip this version"; `wsv self-update` for CLI-only users; an uninstaller.
+- The user picked the next tasks (uninstaller, MySQL 9.7 LTS, skip a version, background downloads, `wsv self-update`, sites in the tray): `.agents/prompts/AGENT_PROMPT.md`.
 
 ### Notes
 
