@@ -1,10 +1,12 @@
 //! Terminal output: colors (off when piped or with NO_COLOR), symbols, JSON.
 
+use crate::prompt;
 use anstream::{eprintln, println};
 use anstyle::{AnsiColor, Style};
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 use serde::Serialize;
 use std::sync::Mutex;
+use wsv_core::install::UpgradeWarning;
 use wsv_core::{Error, Reporter};
 
 pub const GREEN: Style = AnsiColor::Green.on_default();
@@ -68,6 +70,8 @@ pub struct CliReporter {
     warnings: Mutex<Vec<String>>,
     /// The progress bar of the task in flight (downloads, extraction).
     bar: Mutex<Option<ProgressBar>>,
+    /// `--yes`: agree to upgrades that can't be undone.
+    yes: bool,
 }
 
 impl CliReporter {
@@ -76,7 +80,13 @@ impl CliReporter {
             out,
             warnings: Mutex::new(Vec::new()),
             bar: Mutex::new(None),
+            yes: false,
         }
+    }
+
+    pub fn assume_yes(mut self, yes: bool) -> Self {
+        self.yes = yes;
+        self
     }
 
     fn bar(&self) -> Option<ProgressBar> {
@@ -92,6 +102,23 @@ impl CliReporter {
 }
 
 impl Reporter for CliReporter {
+    fn confirm_upgrade(&self, w: &UpgradeWarning) -> Result<(), Error> {
+        if !self.yes && !prompt::interactive(self.out) {
+            return Err(w.refusal());
+        }
+        self.warn(&format!("{}\n{}", w.title(), w.points.join("\n")));
+        if self.yes {
+            return Ok(());
+        }
+        eprintln!(
+            "  Back up first, while MySQL runs:\n  {CYAN}{}{CYAN:#}",
+            w.backup_command
+        );
+        match prompt::confirm(&format!("Switch to MySQL {}?", w.to), false) {
+            Ok(true) => Ok(()),
+            _ => Err(Error::new("Cancelled: nothing was changed.")),
+        }
+    }
     fn step(&self, message: &str) {
         if self.out.human() {
             eprintln!("{DIM}› {message}…{DIM:#}");

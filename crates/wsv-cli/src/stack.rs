@@ -52,6 +52,7 @@ pub fn run(cmd: StackCommand, cfg: &Config, out: Out) -> ExitCode {
             force,
             system,
             no_activate,
+            yes,
         } => install(
             cfg,
             out,
@@ -62,10 +63,15 @@ pub fn run(cmd: StackCommand, cfg: &Config, out: Out) -> ExitCode {
                 system,
                 no_activate,
             },
+            yes,
         ),
         // Every stack, so the optional ones can be discovered.
         StackCommand::List { stack } => list(cfg, out, &kinds(stack, &ServiceKind::ALL)),
-        StackCommand::Use { stack, version } => use_version(cfg, out, stack, version.as_deref()),
+        StackCommand::Use {
+            stack,
+            version,
+            yes,
+        } => use_version(cfg, out, stack, version.as_deref(), yes),
         // The core stacks plus installed optional ones.
         StackCommand::Outdated { stack } => {
             outdated(cfg, out, &running_set(stack, &ServiceKind::ALL))
@@ -542,11 +548,12 @@ struct StackResults<T: Serialize> {
 /// Run `f` for each stack, printing as it goes; a failure doesn't stop the rest.
 fn per_stack<T: Serialize>(
     out: Out,
+    yes: bool,
     kinds: &[ServiceKind],
     f: impl Fn(ServiceKind, &CliReporter) -> Result<T, Error>,
     print: impl Fn(&T, f64),
 ) -> ExitCode {
-    let reporter = CliReporter::new(out);
+    let reporter = CliReporter::new(out).assume_yes(yes);
     let mut results = Vec::new();
     for &kind in kinds {
         let t0 = Instant::now();
@@ -580,12 +587,19 @@ fn per_stack<T: Serialize>(
     }
 }
 
-fn install(cfg: &Config, out: Out, kinds: &[ServiceKind], opts: &InstallOptions) -> ExitCode {
+fn install(
+    cfg: &Config,
+    out: Out,
+    kinds: &[ServiceKind],
+    opts: &InstallOptions,
+    yes: bool,
+) -> ExitCode {
     let Some(catalog) = load_catalog(out) else {
         return ExitCode::FAILURE;
     };
     per_stack(
         out,
+        yes,
         kinds,
         |kind, r| installer::install(cfg, &catalog, kind, opts, r),
         |rep: &InstallReport, secs| {
@@ -600,12 +614,19 @@ fn install(cfg: &Config, out: Out, kinds: &[ServiceKind], opts: &InstallOptions)
     )
 }
 
-fn use_version(cfg: &Config, out: Out, kind: ServiceKind, spec: Option<&str>) -> ExitCode {
+fn use_version(
+    cfg: &Config,
+    out: Out,
+    kind: ServiceKind,
+    spec: Option<&str>,
+    yes: bool,
+) -> ExitCode {
     let Some(catalog) = load_catalog(out) else {
         return ExitCode::FAILURE;
     };
     per_stack(
         out,
+        yes,
         &[kind],
         |kind, r| versions::use_version(cfg, &catalog, kind, spec, r),
         |rep: &UseReport, secs| {

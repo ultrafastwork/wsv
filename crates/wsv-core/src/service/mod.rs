@@ -22,6 +22,7 @@ pub use php_fpm::PhpFpm;
 
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::install::UpgradeWarning;
 use crate::platform;
 use crate::process::{ProcessInfo, Snapshot};
 use serde::{Deserialize, Serialize};
@@ -327,6 +328,11 @@ pub trait Reporter: Sync {
     fn progress_start(&self, _label: &str, _total: Option<u64>) {}
     fn progress_advance(&self, _amount: u64) {}
     fn progress_end(&self) {}
+    /// Whether to go on with an upgrade that can't be undone (`Err`: no).
+    /// Nobody to ask means no.
+    fn confirm_upgrade(&self, warning: &UpgradeWarning) -> Result<()> {
+        Err(warning.refusal())
+    }
 }
 
 /// A reporter that discards everything.

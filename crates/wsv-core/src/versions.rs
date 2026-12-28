@@ -263,6 +263,7 @@ pub fn use_version(
         current.as_deref(),
         &target.version,
         &format!("wsv stack use {id} {}", target.version),
+        r,
     )?;
     if catalog
         .stack(kind)

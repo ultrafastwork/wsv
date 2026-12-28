@@ -15,6 +15,7 @@ use crate::ui::{
 };
 use nsh_core::prelude::*;
 use wsv_core::ServiceKind;
+use wsv_core::install::UpgradeWarning;
 use wsv_core::secrets::MYSQL_ROOT_ENV;
 use wsv_core::upstream::Freshness;
 
@@ -23,6 +24,7 @@ pub fn service(kind: ServiceKind) -> impl IntoElement {
     let stack = signal(None::<Stack>);
     let error = signal(None::<String>);
     let fresh = signal(None::<Checked>);
+    let asking = signal(None::<Asking>);
 
     // Newer releases: asked once per visit (it reads the upstream's page).
     {
@@ -66,7 +68,7 @@ pub fn service(kind: ServiceKind) -> impl IntoElement {
         .child(shell::columns(
             size::DETAIL_COLUMNS,
             shell::stack().child(dynamic(move || match stack.get() {
-                Some(s) => versions_card(store, s, fresh).into_element(),
+                Some(s) => versions_card(store, s, fresh, asking).into_element(),
                 None => panel()
                     .child(card_head("Versions", view()))
                     .child(view().p(px(16.0)).child(muted("Reading the versions…")))
@@ -132,10 +134,10 @@ fn header_right(
         });
         let row = view().flex_row().items_center().gap(px(8.0));
         if !installed {
-            // The newest catalog release.
+            // The catalog's default release, as `wsv stack install`.
             let newest = stack.with(|s| {
                 s.as_ref()
-                    .and_then(|s| s.versions.iter().find(|v| v.in_catalog))
+                    .and_then(|s| s.versions.iter().find(|v| v.default))
                     .map(|v| v.version.clone())
             });
             return row
@@ -200,6 +202,18 @@ fn install(store: Store, kind: ServiceKind, v: String) {
         format!("Install {} {v}", kind.stack_name()),
         move |b, r| b.install(kind, &v, r),
     );
+}
+
+/// What pressing a version's button does, once agreed to.
+fn switch(store: Store, kind: ServiceKind, v: String, action: VerAction) {
+    match action {
+        VerAction::Install => install(store, kind, v),
+        VerAction::Activate => store.run_job_on(
+            Subject::Service(kind),
+            format!("Switch {} to {v}", kind.stack_name()),
+            move |b, r| b.use_version(kind, &v, r),
+        ),
+    }
 }
 
 /// Its live state: what runs, where, what is wrong.
@@ -591,7 +605,75 @@ fn freshness_line(
     })
 }
 
-fn versions_card(store: Store, stack: Stack, fresh: Signal<Option<Checked>>) -> impl IntoElement {
+/// A switch that can't be undone (MySQL 8.4 to 9.7), waiting for a yes.
+#[derive(Clone, PartialEq)]
+struct Asking {
+    warning: UpgradeWarning,
+    action: VerAction,
+}
+
+/// The question before such a switch, with the command that backs up first.
+fn upgrade_question(
+    store: Store,
+    kind: ServiceKind,
+    asking: Signal<Option<Asking>>,
+) -> impl IntoElement {
+    dynamic(move || {
+        let Some(Asking { warning: w, action }) = asking.get() else {
+            return view().into_element();
+        };
+        let to = w.to.clone();
+        view()
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(colors::BORDER)
+            .child(
+                view()
+                    .test_id("upgrade-question")
+                    .gap_3()
+                    .p(px(14.0))
+                    .rounded(px(size::BUTTON_RADIUS))
+                    .border_1()
+                    .border_color(colors::BAD.opacity(size::TINT_LINE))
+                    .child(text(w.title()).text_size(px(13.0)).text_color(colors::TEXT))
+                    .children(w.points.iter().map(|p| muted(p.clone())))
+                    .child(muted("Back up first, while MySQL runs:"))
+                    .child(shell::copy_well(
+                        store,
+                        w.backup_command.clone(),
+                        w.backup_command.clone(),
+                        "Backup command",
+                    ))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                btn(format!("Switch to {to}"), Variant::Danger)
+                                    .test_id("confirm-upgrade")
+                                    .disabled(move || store.busy())
+                                    .on_press(move || {
+                                        asking.set(None);
+                                        switch(store, kind, to.clone(), action);
+                                    }),
+                            )
+                            .child(
+                                btn("Cancel", Variant::Secondary)
+                                    .test_id("cancel-upgrade")
+                                    .on_press(move || asking.set(None)),
+                            ),
+                    ),
+            )
+            .into_element()
+    })
+}
+
+fn versions_card(
+    store: Store,
+    stack: Stack,
+    fresh: Signal<Option<Checked>>,
+    asking: Signal<Option<Asking>>,
+) -> impl IntoElement {
     let kind = stack.kind;
     let caption = if kind == ServiceKind::Php {
         "Install switches to it; Install only adds a version sites can be pinned to."
@@ -617,12 +699,13 @@ fn versions_card(store: Store, stack: Stack, fresh: Signal<Option<Checked>>) -> 
                 .map(|v| v.version.clone())
                 .collect(),
         ))
+        .child(upgrade_question(store, kind, asking))
         .children(
             stack
                 .versions
                 .into_iter()
                 .enumerate()
-                .map(move |(i, v)| version_row(store, kind, v, i == 0)),
+                .map(move |(i, v)| version_row(store, kind, v, i == 0, asking)),
         )
         .child(
             view()
@@ -638,7 +721,13 @@ fn versions_card(store: Store, stack: Stack, fresh: Signal<Option<Checked>>) -> 
         )
 }
 
-fn version_row(store: Store, kind: ServiceKind, v: Ver, first: bool) -> impl IntoElement {
+fn version_row(
+    store: Store,
+    kind: ServiceKind,
+    v: Ver,
+    first: bool,
+    asking: Signal<Option<Asking>>,
+) -> impl IntoElement {
     let action = v.action();
     let version = v.version.clone();
     let tags = v.tags();
@@ -720,13 +809,10 @@ fn version_row(store: Store, kind: ServiceKind, v: Ver, first: bool) -> impl Int
                         .disabled(move || store.busy())
                         .on_press(move || {
                             let v = version.clone();
-                            match a {
-                                VerAction::Install => install(store, kind, v),
-                                VerAction::Activate => store.run_job_on(
-                                    Subject::Service(kind),
-                                    format!("Switch {} to {v}", kind.stack_name()),
-                                    move |b, r| b.use_version(kind, &v, r),
-                                ),
+                            // Only file reads (the marker, my.ini).
+                            match store.backend().upgrade_warning(kind, &v) {
+                                Some(warning) => asking.set(Some(Asking { warning, action: a })),
+                                None => switch(store, kind, v, a),
                             }
                         })
                         .into_element()

@@ -326,6 +326,9 @@ pub enum StackCommand {
         /// be pinned to it with `wsv site php`)
         #[arg(long, requires = "stack")]
         no_activate: bool,
+        /// Don't ask before a MySQL upgrade that can't be undone (8.4 to 9.7)
+        #[arg(short, long)]
+        yes: bool,
     },
     /// Show installed and available versions (* = active)
     List {
@@ -345,6 +348,9 @@ pub enum StackCommand {
         stack: ServiceKind,
         /// Exact (8.4.28) or a prefix (8.4 = newest installed 8.4.x)
         version: Option<String>,
+        /// Don't ask before a MySQL upgrade that can't be undone (8.4 to 9.7)
+        #[arg(short, long)]
+        yes: bool,
     },
 }
 
@@ -407,6 +413,7 @@ mod tests {
                 force: true,
                 system: false,
                 no_activate: false,
+                yes: false,
             })) if v == "8.4"
         ));
         let cli = Cli::try_parse_from([
@@ -445,7 +452,7 @@ mod tests {
         let cli = Cli::try_parse_from(["wsv", "stack", "use", "php", "8.5"]).unwrap();
         assert!(matches!(
             cli.command,
-            Some(Command::Stack(StackCommand::Use { stack: ServiceKind::Php, version: Some(ref v) })) if v == "8.5"
+            Some(Command::Stack(StackCommand::Use { stack: ServiceKind::Php, version: Some(ref v), yes: false })) if v == "8.5"
         ));
     }
 

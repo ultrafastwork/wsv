@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime};
 use wsv_core::config::Origin;
+use wsv_core::install::UpgradeWarning;
 use wsv_core::logs::{LogFile, Tail};
 use wsv_core::service::php_pool::Minor;
 use wsv_core::service::{ConfigEntry, PortStatus, Reporter, ServiceStatus, State};
@@ -424,6 +425,15 @@ impl Backend for Fake {
             "{} {version} is active.",
             kind.stack_name()
         )))
+    }
+
+    fn upgrade_warning(&self, kind: ServiceKind, version: &str) -> Option<UpgradeWarning> {
+        (kind == ServiceKind::Mysql && version == "3.0.0").then(|| UpgradeWarning {
+            from: Some("2.0.0".into()),
+            to: version.into(),
+            points: vec!["Going back loses what changed since.".into()],
+            backup_command: "mysqldump --all-databases".into(),
+        })
     }
 
     fn sites(&self) -> Result<(String, Vec<SiteSummary>), Error> {
@@ -910,7 +920,8 @@ fn optional_services_appear_once_installed() {
     app.wait_for_gone("id:start-mailpit", WAIT).unwrap();
     app.press("id:install-mailpit").unwrap();
     app.wait_for("id:versions-mailpit").unwrap();
-    app.wait_for("text:Install 3.0.0").unwrap();
+    // The catalog's default release, not a newer line (MySQL 9.7 beside 8.4).
+    app.wait_for("text:Install 2.0.0").unwrap();
     drop(app);
 
     let fake = Arc::new(Fake {
@@ -986,6 +997,23 @@ fn versions_install_and_activate() {
     app.press("id:activate-mysql-1.0.0").unwrap();
     wait_for_call(&mut app, &fake, "use mysql 1.0.0");
     app.wait_for("text:MySQL 1.0.0 is active.").unwrap();
+}
+
+#[test]
+fn a_mysql_upgrade_that_cannot_be_undone_asks_first() {
+    let fake = Arc::new(Fake::default());
+    let mut app = start(fake.clone());
+    app.press("id:side-svc-mysql").unwrap();
+    app.press("id:install-mysql-3.0.0").unwrap();
+    app.wait_for("text:MySQL 2.0.0 -> 3.0.0 can't be undone in place.")
+        .unwrap();
+    app.wait_for("text:mysqldump --all-databases").unwrap();
+    app.press("id:cancel-upgrade").unwrap();
+    app.wait_for_gone("id:upgrade-question", WAIT).unwrap();
+    assert!(fake.calls().iter().all(|c| !c.starts_with("install")));
+    app.press("id:install-mysql-3.0.0").unwrap();
+    app.press("id:confirm-upgrade").unwrap();
+    wait_for_call(&mut app, &fake, "install mysql 3.0.0");
 }
 
 #[test]

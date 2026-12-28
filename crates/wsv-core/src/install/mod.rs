@@ -6,10 +6,12 @@
 mod archive;
 pub mod configure;
 pub mod download;
+mod mysql_upgrade;
 pub mod system;
 
 pub use archive::{Format, extract, extract_zip};
 pub use download::{Checksum, download, download_checked, fetch_text, hex};
+pub use mysql_upgrade::{UpgradeWarning, upgrade_warning};
 
 use crate::catalog::{Catalog, Release, SystemSource};
 use crate::config::{Config, LISTEN_ADDRESS, MYSQL_DEFAULT_PORT};
@@ -218,6 +220,23 @@ pub fn install(
                 vec!["Use --force to reinstall.".into()],
             ));
         }
+        // MySQL 9.7 while the default stays 8.4: nothing to upgrade to.
+        if opts.version.is_none()
+            && let Some(p) = previous.as_deref()
+            && version::compare(p, version) == Ordering::Greater
+        {
+            return Ok(InstallReport {
+                version: p.to_owned(),
+                ..report(
+                    InstallAction::AlreadyInstalled,
+                    format!("{name} {p} is installed at: {}", posix(&paths.install)),
+                    vec![
+                        format!("It is newer than the catalog's default ({version})."),
+                        format!("Other versions: wsv stack list {id}"),
+                    ],
+                )
+            });
+        }
         if opts.version.is_none() {
             let flags = if from_system && opts.system {
                 "--system --force"
@@ -247,7 +266,7 @@ pub fn install(
     } else {
         format!("wsv stack install {id} --force")
     };
-    assert_can_activate(cfg, kind, previous.as_deref(), version, &retry)?;
+    assert_can_activate(cfg, kind, previous.as_deref(), version, &retry, r)?;
 
     let action = match previous.as_deref() {
         Some(p) if has_install => match version::compare(version, p) {
@@ -459,17 +478,30 @@ fn is_running(cfg: &Config, kind: ServiceKind) -> Result<bool> {
         || (kind == ServiceKind::Php && !snap.php_watchdogs(dir).is_empty()))
 }
 
-/// Refuse to swap a stack's `-default` folder when that isn't safe (MySQL).
+/// Refuse to swap a stack's `-default` folder when that isn't safe (MySQL),
+/// or when the user doesn't agree to an upgrade that can't be undone.
 pub fn assert_can_activate(
     cfg: &Config,
     kind: ServiceKind,
     from: Option<&str>,
     to: &str,
     retry: &str,
+    r: &dyn Reporter,
 ) -> Result<()> {
     let install = &cfg.mysql().install;
     if kind != ServiceKind::Mysql || !install.exists() {
         return Ok(());
+    }
+    // data/ is carried over and upgraded in place on start: an older MySQL
+    // can't read data a newer one has upgraded.
+    if let Some(from) = from
+        && version::compare(to, from) == Ordering::Less
+    {
+        return Err(mysql_upgrade::downgrade_refused(install, from, to));
+    }
+    // Before "stop MySQL": the backup command needs it running.
+    if let Some(warning) = upgrade_warning(cfg, kind, to) {
+        r.confirm_upgrade(&warning)?;
     }
     // A running mysqld locks its files, so the folder can't be swapped. Stopping
     // it here isn't safe either: without the root password it would be
@@ -477,19 +509,6 @@ pub fn assert_can_activate(
     if is_running(cfg, kind)? {
         return Err(Error::new("MySQL is running. Stop it first, then retry.")
             .hint(format!("wsv stack stop mysql\n{retry}")));
-    }
-    // data/ is carried over and upgraded in place on start: an older MySQL
-    // can't read data a newer one has upgraded.
-    if let Some(from) = from
-        && version::compare(to, from) == Ordering::Less
-    {
-        return Err(Error::new(format!(
-            "MySQL can't be downgraded in place ({from} -> {to}): its data/ may already be upgraded for {from}."
-        ))
-        .hint(format!(
-            "To go back, stop MySQL and rename the {0}.bak-* folder made by the upgrade back to {0} (it holds the pre-upgrade my.ini and data/; changes made since then are lost).",
-            posix(install)
-        )));
     }
     Ok(())
 }

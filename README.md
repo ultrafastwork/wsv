@@ -100,6 +100,7 @@ wsv stack install php --version 8.3 --no-activate   # add PHP 8.3 for pinned sit
 wsv stack list [stack]                 # installed and available versions, * = active
 wsv stack use php 8.4                  # newest installed 8.4.x (or exact: 8.4.28)
 wsv stack use php                      # back to the catalog default
+wsv stack install mysql --version 9.7  # the newer MySQL LTS line (asks first: there is no way back in place)
 wsv stack outdated [stack]             # newer releases: in the catalog (installable) and upstream
 
 # Sites
@@ -286,7 +287,7 @@ wsv only installs what its catalog lists, each release with its SHA-256, so the 
 | Nginx | nginx.org's download page (mainline) |
 | PHP (Windows) | windows.php.net's `releases.json` |
 | PHP (Linux, macOS) | the static-php builds |
-| MySQL | the mysql-server tags. Only the LTS lines the catalog lists are followed (8.4 now), not innovation releases; a new LTS line is added with `-Add` |
+| MySQL | the mysql-server tags. Only the LTS lines the catalog lists are followed (8.4, the default, and 9.7), not innovation releases; a new LTS line is added with `-Add` |
 | Redis and Valkey | their Windows builds' GitHub releases |
 | Mailpit | its GitHub releases |
 
@@ -316,7 +317,16 @@ Several versions of a stack can be installed side by side as pristine `<stack>-X
 - OPcache is built into PHP ≥ 8.5: `zend_extension=opcache` is disabled there and enabled (or added) on older versions.
 - An `extension_dir` pointing at another version's folder is pointed back at `php-default/ext`.
 
-After a successful `use`, the `-default` backup is deleted if it's byte-identical to the previous version's folder; otherwise (e.g. you dropped an extra DLL into `ext/`) it's kept. MySQL backups are always kept, and MySQL can't be switched to an older version in place, because its `data/` may already be upgraded.
+After a successful `use`, the `-default` backup is deleted if it's byte-identical to the previous version's folder; otherwise (e.g. you dropped an extra DLL into `ext/`) it's kept. MySQL backups are always kept.
+
+#### MySQL 8.4 to 9.7, and back
+
+MySQL has two LTS lines in the catalog: 8.4 (the default) and 9.7. The first start of 9.7 upgrades `data/` in place, and 8.4 can't read it afterwards. So wsv treats the two directions differently:
+
+- **To 9.7** (`wsv stack install mysql --version 9.7`, `wsv stack use mysql 9.7`, or **Install**/**Activate** in the app): wsv explains this first, names a `mysqldump` command that backs up every database, and goes on only when you agree (`--yes` in scripts). It also warns about a `my.ini` setting 9.7 would not start with (`mysql_native_password`). `mysql-default.bak-<time>` keeps the 8.4 install with a copy of its data.
+- **Back to 8.4**: refused, as it would leave MySQL unable to start. If the backup folder is still there, the error gives the commands that put it back; changes made on 9.7 are not in it.
+
+A patch release of the same line (8.4.13 to 8.4.14) installs without the question. Updates never move you to 9.7 on their own: an 8.4 install is only offered newer 8.4 releases.
 
 ## Configuration
 

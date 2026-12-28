@@ -763,7 +763,7 @@ impl Store {
         });
     }
 
-    /// Install the newest catalog release of Nginx, PHP and MySQL (what
+    /// Install the catalog's default release of Nginx, PHP and MySQL (what
     /// `wsv stack install` does), for a machine with nothing installed.
     pub fn install_stack(self) {
         self.run_job_on(Subject::All, "Install the stack", |b, r| {
@@ -773,11 +773,11 @@ impl Store {
                 let Some(v) = versions
                     .iter()
                     .find(|s| s.stack == kind)
-                    .and_then(|s| s.versions.iter().find(|v| v.in_catalog))
+                    .and_then(|s| s.default.as_deref())
                 else {
                     continue;
                 };
-                done.push(b.install(kind, &v.version, r)?.message);
+                done.push(b.install(kind, v, r)?.message);
             }
             Ok(Done {
                 message: "The stack is installed.".into(),

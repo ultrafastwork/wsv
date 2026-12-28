@@ -9,7 +9,7 @@ use crate::update::{self, Found, Offer};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use wsv_core::catalog::Catalog;
-use wsv_core::install::{self as installer, InstallOptions};
+use wsv_core::install::{self as installer, InstallOptions, UpgradeWarning};
 use wsv_core::logs::{self, LogFile, Tail};
 use wsv_core::service::php_pool::Minor;
 use wsv_core::service::{self, Reporter, ServiceStatus};
@@ -280,6 +280,10 @@ pub trait Backend: Send + Sync + 'static {
         version: &str,
         r: &dyn Reporter,
     ) -> Result<Done, Error>;
+    /// What to say before switching to `version`, if it can't be undone (MySQL).
+    fn upgrade_warning(&self, _kind: ServiceKind, _version: &str) -> Option<UpgradeWarning> {
+        None
+    }
     /// The document root, and the folders in it.
     fn sites(&self) -> Result<(String, Vec<SiteSummary>), Error>;
     /// A MySQL root password is configured (environment or credential store).
@@ -710,6 +714,10 @@ impl Backend for Core {
         })
     }
 
+    fn upgrade_warning(&self, kind: ServiceKind, version: &str) -> Option<UpgradeWarning> {
+        installer::upgrade_warning(&self.cfg(), kind, version)
+    }
+
     fn sites(&self) -> Result<(String, Vec<SiteSummary>), Error> {
         let list = site::list(&self.cfg())?;
         Ok((wsv_core::fsutil::posix(&list.document_root), list.sites))
@@ -1009,6 +1017,11 @@ impl JobReporter {
 }
 
 impl Reporter for JobReporter {
+    /// The page asked before it started the job (`upgrade_warning`).
+    fn confirm_upgrade(&self, _: &UpgradeWarning) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn step(&self, message: &str) {
         self.with(|p| message.clone_into(&mut p.step));
     }
