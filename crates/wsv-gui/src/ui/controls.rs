@@ -391,13 +391,8 @@ pub fn check(label: impl IntoReactive<SharedString>, value: Signal<bool>) -> Che
         .child(text(label).text_size(px(13.0)).text_color(colors::TEXT))
 }
 
-/// A card with its own padding: the surface a free block sits on.
-pub fn card() -> View {
-    panel().p(px(16.0)).gap_4()
-}
-
-/// A card without padding: a [`card_head`] over rows ([`card_row`],
-/// [`kv_row`]) that run to its edges, hairlines between.
+/// A card without padding: a [`card_head`] over rows ([`kv_row`])
+/// that run to its edges, hairlines between.
 pub fn panel() -> View {
     view()
         .rounded(px(CARD_RADIUS))
@@ -427,37 +422,45 @@ pub fn card_head(title: impl IntoReactive<SharedString>, extra: impl IntoElement
         .child(extra)
 }
 
-/// The head of a [`card`]: a monogram tile, its title over a caption, and
-/// `extra` (a state pill) at the end.
-pub fn card_header(
-    mark: &'static str,
-    title: &'static str,
-    caption: &'static str,
-    extra: impl IntoElement,
+/// One setting (or a few lines about one thing) in a card of Settings:
+/// a [`setting`], then its details if any. Space alone tells rows apart.
+pub fn setting_item() -> View {
+    view().py(px(size::SETTING_PAD)).gap_3()
+}
+
+/// A setting's line: its title over what it says, its control at the end
+/// (under them when both don't fit).
+pub fn setting(
+    title: impl IntoReactive<SharedString>,
+    about: impl IntoElement,
+    control: impl IntoElement,
 ) -> View {
     view()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .gap_3()
-        .child(monogram(mark, 32.0))
         .child(
             view()
                 .flex_1()
-                .min_w(px(0.0))
-                .gap(px(2.0))
+                .min_w(px(size::SETTING_TEXT_MIN))
+                .gap(px(3.0))
                 .child(
                     text(title)
                         .text_size(px(size::CARD_TITLE))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(colors::TEXT),
                 )
-                .child(
-                    text(caption)
-                        .text_size(px(12.0))
-                        .text_color(colors::TEXT_FAINT),
-                ),
+                .child(about),
         )
-        .child(extra)
+        .child(control)
+}
+
+/// The small text under a setting's title.
+pub fn setting_caption(content: impl IntoReactive<SharedString>) -> Text {
+    text(content)
+        .text_size(px(12.0))
+        .text_color(colors::TEXT_FAINT)
 }
 
 /// A label, its value, and an action at the end, in a [`panel`].

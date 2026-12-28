@@ -1,5 +1,7 @@
-//! How wsv itself runs here: the supervisor (wsvd) and its options, what it
-//! did lately, the local CA of HTTPS sites, and where wsv keeps its files.
+//! How wsv itself runs here: its updates and the document root, the
+//! supervisor (wsvd), its options and what it did lately, the local CA of
+//! HTTPS sites, and where wsv keeps its files. One card per group, all as wide,
+//! with the group's name at its left.
 //! Options are saved as they change. A service's own settings (MySQL's root
 //! password, its config files) are on its page.
 
@@ -9,15 +11,17 @@ use crate::shell::{self, header, page};
 use crate::store::{Store, Tone, UpdateState, store};
 use crate::ui::theme::{self as colors, size};
 use crate::ui::{
-    Variant, card, card_header, check, ibtn, icon, icons, mono, monogram, muted, status_pill,
-    warning,
+    Variant, bubble, ibtn_sm, icons, mono, muted, panel, setting, setting_caption, setting_item,
+    status_pill, toggle, warning,
 };
+use nsh_core::EllipsizeMode;
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use std::path::PathBuf;
 use std::time::Duration;
 use wsv_core::config::Origin;
 use wsv_core::fsutil;
+use wsv_core::settings::Settings;
 use wsv_core::site::root::RootInfo;
 use wsv_core::supervisor::Level;
 
@@ -47,159 +51,83 @@ pub fn settings() -> impl IntoElement {
                 .child(muted(
                     "How wsv itself runs on this computer; each service's own settings are on its page. Changes are saved at once.",
                 ))
-                .child(updates_card(store))
-                .child(shell::columns(
-                    "minmax(0, 1fr) minmax(0, 1fr)",
-                    supervisor_card(store),
-                    activity_card(store),
+                .child(group(
+                    "General",
+                    "wsv's own version, and where new sites go.",
+                    view()
+                        .child(updates_item(store))
+                        .child(document_root_item(store)),
                 ))
-                .child(shell::columns(
-                    "minmax(0, 1fr) minmax(0, 1fr)",
-                    ca_card(store),
-                    locations_card(store),
+                .child(group(
+                    "Supervisor",
+                    "wsvd keeps the services you start running.",
+                    supervisor_items(store),
+                ))
+                .child(group(
+                    "HTTPS",
+                    "Certificates for the local HTTPS sites.",
+                    ca_item(store),
+                ))
+                .child(group(
+                    "Files",
+                    "Where wsv keeps its data.",
+                    locations_items(store),
                 )),
         ),
     )
 }
-fn supervisor_card(store: Store) -> impl IntoElement {
-    let sup = computed(move || store.supervisor.with(|s| s.as_ref().map(Sup::from)));
-    let running = move || sup.with(Option::is_some);
-    let auto = signal(false);
-    let restart = signal(true);
-    // The saved settings, once read (and again after a failed save).
-    effect(move || {
-        if let Some(s) = store.settings.get() {
-            untracked(|| {
-                if auto.get() != s.supervisor.auto_start {
-                    auto.set(s.supervisor.auto_start);
-                }
-                if restart.get() != s.supervisor.restart_crashed {
-                    restart.set(s.supervisor.restart_crashed);
-                }
-            });
-        }
-    });
-    // What the user ticks is saved (nothing happens while it matches).
-    effect(move || {
-        let (a, r) = (auto.get(), restart.get());
-        if let Some(mut s) = untracked(|| store.settings.get()) {
-            s.supervisor.auto_start = a;
-            s.supervisor.restart_crashed = r;
-            store.save_settings(s);
-        }
-    });
 
-    card()
-        .test_id("supervisor")
+/// A group of settings: its name and what it is about at the left, `rows` in
+/// a card at the right (under it on a window narrower than 1200 points). All
+/// cards are as wide, one under another, so their heights may differ.
+fn group(name: &'static str, about: &'static str, rows: impl IntoElement) -> View {
+    view()
+        .grid()
+        .grid_template_columns(move || {
+            SharedString::from(if shell::wide() {
+                size::SETTINGS_COLUMNS
+            } else {
+                "minmax(0, 1fr)"
+            })
+        })
+        .items_start()
+        .gap(move || px(if shell::wide() { size::COL_GAP } else { 10.0 }))
         .child(
             view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(monogram("WD", 32.0))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(
-                            text("wsvd")
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors::TEXT),
-                        )
-                        .child(
-                            text("Keeps the services you start running")
-                                .text_xs()
-                                .text_color(colors::TEXT_MUTED),
-                        ),
-                )
-                .child(dynamic(move || {
-                    let (label, tone) = if running() {
-                        ("Running", colors::OK)
+                // Level with the first row's title beside it.
+                .pt(move || {
+                    px(if shell::wide() {
+                        size::SETTINGS_CARD_PAD.0 + size::SETTING_PAD
                     } else {
-                        ("Stopped", colors::IDLE)
-                    };
-                    status_pill(label, tone).into_element()
-                })),
+                        0.0
+                    })
+                })
+                .gap_1()
+                .child(
+                    text(name)
+                        .text_size(px(size::CARD_TITLE))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors::TEXT),
+                )
+                .child(setting_caption(about)),
         )
-        .child(dynamic(move || {
-            let Some(s) = sup.get() else {
-                return muted(
-                    "Not running. The services work as usual, but nothing restarts one that stops.",
-                )
-                .into_element();
-            };
-            view()
-                .gap_2()
-                .child(mono(s.summary.clone()).text_color(colors::TEXT_MUTED))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(text("Keeps").text_sm().text_color(colors::TEXT_FAINT))
-                        .child(text(s.keeps.clone()).text_sm().text_color(colors::TEXT)),
-                )
-                .children(s.outdated.clone().map(|line| warning(line, colors::WARN)))
-                .children(s.gave_up.iter().map(|name| {
-                    warning(
-                        format!("{name} kept stopping, so wsvd gave up restarting it. Start it to try again."),
-                        colors::WARN,
-                    )
-                }))
-                .into_element()
-        }))
         .child(
-            view()
-                .gap_3()
-                .pt_4()
-                .border_t_1()
-                .border_color(colors::BORDER)
-                .child(option(
-                    check("Start wsvd automatically", auto).test_id("auto-start"),
-                    "With Start (here or `wsv stack start`), and when this app opens.",
-                ))
-                .child(option(
-                    check("Restart services that stop unexpectedly", restart)
-                        .test_id("restart-crashed"),
-                    "Right away, then with growing pauses; it gives up after 5 restarts in 10 minutes. Off: it only notices and logs it.",
-                )),
-        )
-        .child(view().flex_1())
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    ibtn(icons::PLAY, "Start", Variant::Secondary)
-                        .test_id("start-wsvd")
-                        .disabled(move || store.busy() || running())
-                        .on_press(move || store.supervisor_job(Action::Start)),
-                )
-                .child(
-                    ibtn(icons::STOP, "Stop", Variant::Secondary)
-                        .test_id("stop-wsvd")
-                        .disabled(move || store.busy() || !running())
-                        .on_press(move || store.supervisor_job(Action::Stop)),
-                )
-                .child(
-                    ibtn(icons::REFRESH, "Restart", Variant::Secondary)
-                        .test_id("restart-wsvd")
-                        .disabled(move || store.busy() || !running())
-                        .on_press(move || store.supervisor_job(Action::Restart)),
-                )
-                .child(
-                    ibtn(icons::DOCUMENT, "Open log", Variant::Ghost)
-                        .test_id("wsvd-log")
-                        .on_press(move || store.open_file(store.backend().supervisor_log())),
-                ),
+            panel()
+                .test_id(&format!("settings-{}", name.to_lowercase()))
+                .min_w(px(0.0))
+                .py(px(size::SETTINGS_CARD_PAD.0))
+                .px(px(size::SETTINGS_CARD_PAD.1))
+                .child(rows),
         )
 }
 
+/// The buttons (and state) at a row's end.
+fn actions() -> View {
+    view().flex_row().flex_wrap().items_center().gap_2()
+}
+
 /// wsv's own version and its updates (signed releases, see `update.rs`).
-fn updates_card(store: Store) -> impl IntoElement {
+fn updates_item(store: Store) -> impl IntoElement {
     // Whether this copy may replace itself (a release install), and why not.
     let installable = signal(None::<Result<(), String>>);
     let backend = store.backend();
@@ -214,143 +142,284 @@ fn updates_card(store: Store) -> impl IntoElement {
         _ => None,
     };
     let can = move || installable.with(|i| matches!(i, Some(Ok(()))));
+    let notes = move || offer().and_then(|o| o.notes);
+    let refusal = move || installable.with(|i| i.as_ref().and_then(|r| r.clone().err()));
 
-    card()
-        .test_id("updates")
-        .child(card_header(
-            "UP",
-            "Updates",
-            "Signed releases of wsv: this app and the wsv command",
-            dynamic(move || {
-                let (label, tone) = match state.get() {
-                    UpdateState::Unknown => ("Not checked", colors::IDLE),
-                    UpdateState::Checking => ("Checking…", colors::IDLE),
-                    UpdateState::UpToDate => ("Up to date", colors::OK),
-                    UpdateState::Available(_) => ("Update available", colors::WARN),
-                    UpdateState::Failed(_) => ("Couldn't check", colors::BAD),
-                };
-                status_pill(label, tone).into_element()
-            }),
-        ))
+    let line = move || match state.get() {
+        UpdateState::Unknown | UpdateState::Checking => {
+            format!("This is wsv {}.", wsv_core::VERSION)
+        }
+        UpdateState::UpToDate => format!("wsv {} is the newest release.", wsv_core::VERSION),
+        UpdateState::Available(o) => format!(
+            "wsv {} is available (this is {}). It brings the newest stack releases with it.",
+            o.version,
+            wsv_core::VERSION
+        ),
+        UpdateState::Failed(e) => e,
+    };
+    let controls = actions()
         .child(dynamic(move || {
-            let line = match state.get() {
-                UpdateState::Unknown | UpdateState::Checking => {
-                    format!("This is wsv {}.", wsv_core::VERSION)
-                }
-                UpdateState::UpToDate => {
-                    format!("wsv {} is the newest release.", wsv_core::VERSION)
-                }
-                UpdateState::Available(o) => format!(
-                    "wsv {} is available (this is {}). It brings the newest stack releases with it.",
-                    o.version,
-                    wsv_core::VERSION
-                ),
-                UpdateState::Failed(e) => e,
+            let (label, tone) = match state.get() {
+                UpdateState::Unknown => ("Not checked", colors::IDLE),
+                UpdateState::Checking => ("Checking…", colors::IDLE),
+                UpdateState::UpToDate => ("Up to date", colors::OK),
+                UpdateState::Available(_) => ("Update available", colors::WARN),
+                UpdateState::Failed(_) => ("Couldn't check", colors::BAD),
             };
-            view()
-                .gap_2()
-                .child(muted(line))
-                .children(
-                    offer()
-                        .and_then(|o| o.notes)
-                        .map(|n| mono(n).text_color(colors::TEXT_FAINT)),
-                )
-                .into_element()
-        }))
-        .child(dynamic(move || match installable.get() {
-            Some(Err(why)) => warning(why, colors::WARN).into_element(),
-            _ => view().into_element(),
+            status_pill(label, tone).into_element()
         }))
         .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    ibtn(icons::REFRESH, "Check now", Variant::Secondary)
-                        .test_id("check-update")
-                        .disabled(move || state.get() == UpdateState::Checking)
-                        .on_press(move || store.check_update()),
-                )
-                .child(when(
-                    move || offer().is_some(),
+            ibtn_sm(icons::REFRESH, "Check now", Variant::Secondary)
+                .test_id("check-update")
+                .disabled(move || state.get() == UpdateState::Checking)
+                .on_press(move || store.check_update()),
+        )
+        .child(when(
+            move || offer().is_some(),
+            move || {
+                ibtn_sm(
+                    icons::DOWNLOAD,
                     move || {
-                        ibtn(
-                            icons::DOWNLOAD,
-                            move || {
-                                format!(
-                                    "Install {} and restart",
-                                    offer().map(|o| o.version).unwrap_or_default()
-                                )
-                            },
-                            Variant::Primary,
+                        format!(
+                            "Install {} and restart",
+                            offer().map(|o| o.version).unwrap_or_default()
                         )
-                        .test_id("install-update")
-                        .disabled(move || store.busy() || !can())
-                        .on_press(move || {
-                            if let Some(o) = untracked(offer) {
-                                store.install_update(o);
-                            }
+                    },
+                    Variant::Primary,
+                )
+                .test_id("install-update")
+                .disabled(move || store.busy() || !can())
+                .on_press(move || {
+                    if let Some(o) = untracked(offer) {
+                        store.install_update(o);
+                    }
+                })
+            },
+        ));
+
+    setting_item()
+        .test_id("updates")
+        .child(setting("Updates", setting_caption(line), controls))
+        .child(when(
+            move || notes().is_some(),
+            move || mono(move || notes().unwrap_or_default()).text_color(colors::TEXT_FAINT),
+        ))
+        .child(when(
+            move || refusal().is_some(),
+            move || {
+                dynamic(move || warning(refusal().unwrap_or_default(), colors::WARN).into_element())
+            },
+        ))
+}
+
+/// The supervisor: its state, its options, what it did lately.
+fn supervisor_items(store: Store) -> View {
+    let sup = computed(move || store.supervisor.with(|s| s.as_ref().map(Sup::from)));
+    let running = move || sup.with(Option::is_some);
+    let warnings = move || {
+        sup.with(|s| {
+            s.as_ref().map_or_else(Vec::new, |s| {
+                s.outdated
+                    .iter()
+                    .cloned()
+                    .chain(s.gave_up.iter().map(|name| {
+                        format!("{name} kept stopping, so wsvd gave up restarting it. Start it to try again.")
+                    }))
+                    .collect()
+            })
+        })
+    };
+
+    let about = dynamic(move || match sup.get() {
+        None => setting_caption(
+            "Not running. The services work as usual, but nothing restarts one that stops.",
+        )
+        .into_element(),
+        Some(s) => view()
+            .gap(px(2.0))
+            .child(mono(s.summary.clone()).text_size(px(12.0)))
+            .child(
+                view()
+                    .flex_row()
+                    .gap_1()
+                    .child(setting_caption("Keeps").flex_shrink_0())
+                    .child(
+                        setting_caption(s.keeps.clone())
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_color(colors::TEXT_MUTED),
+                    ),
+            )
+            .into_element(),
+    });
+    let controls = actions()
+        .child(dynamic(move || {
+            let (label, tone) = if running() {
+                ("Running", colors::OK)
+            } else {
+                ("Stopped", colors::IDLE)
+            };
+            status_pill(label, tone).into_element()
+        }))
+        // Only what can be done now.
+        .child(when(
+            move || !running(),
+            move || {
+                ibtn_sm(icons::PLAY, "Start", Variant::Secondary)
+                    .test_id("start-wsvd")
+                    .disabled(move || store.busy())
+                    .on_press(move || store.supervisor_job(Action::Start))
+            },
+        ))
+        .child(when(running, move || {
+            ibtn_sm(icons::REFRESH, "Restart", Variant::Secondary)
+                .test_id("restart-wsvd")
+                .disabled(move || store.busy())
+                .on_press(move || store.supervisor_job(Action::Restart))
+        }))
+        .child(when(running, move || {
+            ibtn_sm(icons::STOP, "Stop", Variant::Secondary)
+                .test_id("stop-wsvd")
+                .disabled(move || store.busy())
+                .on_press(move || store.supervisor_job(Action::Stop))
+        }));
+
+    view()
+        .child(
+            setting_item()
+                .test_id("supervisor")
+                .child(setting("wsvd", about, controls))
+                .child(when(
+                    move || !warnings().is_empty(),
+                    move || {
+                        dynamic(move || {
+                            view()
+                                .gap_2()
+                                .children(
+                                    warnings()
+                                        .into_iter()
+                                        .map(|line| warning(line, colors::WARN)),
+                                )
+                                .into_element()
                         })
                     },
                 )),
         )
+        .child(option_item(
+            store,
+            "auto-start",
+            "Start wsvd automatically",
+            "With Start (here or `wsv stack start`), and when this app opens.",
+            |s| &mut s.supervisor.auto_start,
+        ))
+        .child(option_item(
+            store,
+            "restart-crashed",
+            "Restart services that stop unexpectedly",
+            "Right away, then with growing pauses; it gives up after 5 restarts in 10 minutes. Off: it only notices and logs it.",
+            |s| &mut s.supervisor.restart_crashed,
+        ))
+        .child(activity_item(store, sup))
 }
 
-/// A check box with a line under it that says what it does.
-fn option(control: impl IntoElement, caption: &'static str) -> View {
-    view().gap_1().child(control).child(
-        text(caption)
-            .text_xs()
-            .text_color(colors::TEXT_FAINT)
-            .pl(px(26.0)),
-    )
+/// A switch for one of the saved settings (`of` picks it), saved when
+/// pressed. It can't be pressed until the settings are read.
+fn option_item(
+    store: Store,
+    id: &'static str,
+    title: &'static str,
+    caption: &'static str,
+    of: fn(&mut Settings) -> &mut bool,
+) -> View {
+    let on = move || store.settings.get().is_some_and(|mut s| *of(&mut s));
+    setting_item().child(setting(
+        title,
+        setting_caption(caption),
+        toggle(on, title, move |b| {
+            b.test_id(id)
+                .disabled(move || store.settings.with(Option::is_none))
+                .on_press(move || {
+                    if let Some(mut s) = untracked(|| store.settings.get()) {
+                        let value = of(&mut s);
+                        *value = !*value;
+                        store.save_settings(s);
+                    }
+                })
+        }),
+    ))
 }
 
-fn activity_card(store: Store) -> impl IntoElement {
-    let sup = computed(move || store.supervisor.with(|s| s.as_ref().map(Sup::from)));
-    card()
-        .test_id("supervisor-activity")
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(icon(icons::SHIELD, 14.0, colors::RING))
-                .child(
-                    text("Recent activity")
-                        .flex_1()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors::TEXT),
-                )
-                .child(muted("Newest first")),
-        )
-        .child(dynamic(move || {
-            let events = sup.with(|s| s.as_ref().map(|s| s.events.clone()));
-            match events {
-                None => muted("wsvd isn't running, so nothing is recorded.").into_element(),
-                Some(list) if list.is_empty() => muted("Nothing yet.").into_element(),
-                Some(list) => view()
-                    .gap_3()
-                    .children(list.into_iter().map(|(when, message, level)| {
-                        let tone = match level {
-                            Level::Info => colors::TEXT_MUTED,
-                            Level::Warn => colors::WARN,
-                            Level::Error => colors::BAD,
-                        };
-                        view()
-                            .gap(px(2.0))
-                            .child(mono(when).text_color(colors::TEXT_FAINT))
-                            .child(text(message).text_sm().text_color(tone))
-                    }))
-                    .into_element(),
-            }
+/// What wsvd did lately, newest first; the list can be folded away.
+fn activity_item(store: Store, sup: Memo<Option<Sup>>) -> View {
+    let open = signal(true);
+    let count = move || sup.with(|s| s.as_ref().map(|s| s.events.len()));
+    let listed = move || count().is_some_and(|n| n > 0);
+    let controls = actions()
+        .child(when(listed, move || {
+            ibtn_sm(
+                icons::CHEVRON_DOWN,
+                move || if open.get() { "Hide" } else { "Show" },
+                Variant::Ghost,
+            )
+            .test_id("toggle-activity")
+            .on_press(move || open.set(!untracked(|| open.get())))
         }))
+        .child(
+            ibtn_sm(icons::DOCUMENT, "Open log", Variant::Secondary)
+                .test_id("wsvd-log")
+                .on_press(move || store.open_file(store.backend().supervisor_log())),
+        );
+    setting_item()
+        .test_id("supervisor-activity")
+        .child(setting(
+            "Recent activity",
+            setting_caption(move || match count() {
+                None => "wsvd isn't running, so nothing is recorded.",
+                Some(0) => "Nothing yet.",
+                Some(_) => "Newest first.",
+            }),
+            controls,
+        ))
+        .child(when(
+            move || listed() && open.get(),
+            move || {
+                dynamic(move || {
+                    let events = sup.with(|s| s.as_ref().map(|s| s.events.clone()));
+                    view()
+                        .gap_2()
+                        .children(events.unwrap_or_default().into_iter().map(
+                            |(when, message, level)| {
+                                let tone = match level {
+                                    Level::Info => colors::TEXT_MUTED,
+                                    Level::Warn => colors::WARN,
+                                    Level::Error => colors::BAD,
+                                };
+                                detail_row(
+                                    mono(when)
+                                        .text_size(px(12.0))
+                                        .text_color(colors::TEXT_FAINT),
+                                    text(message).text_size(px(13.0)).text_color(tone),
+                                )
+                            },
+                        ))
+                        .into_element()
+                })
+            },
+        ))
+}
+
+/// A line of a row's details: what it is, then its value.
+fn detail_row(label: Text, value: Text) -> View {
+    view()
+        .flex_row()
+        .items_start()
+        .gap_3()
+        .child(label.w(px(size::KV_LABEL)).flex_shrink_0())
+        .child(value.flex_1().min_w(px(0.0)))
 }
 
 /// The local certificate authority of HTTPS sites (`wsv config ca`).
-fn ca_card(store: Store) -> View {
+fn ca_item(store: Store) -> View {
     let ca = signal(None::<Result<Ca, String>>);
     effect(move || {
         store.changes.get();
@@ -365,162 +434,144 @@ fn ca_card(store: Store) -> View {
     });
     let shown = move || ca.with(|c| c.as_ref().and_then(|c| c.as_ref().ok()).cloned());
     let trusted = move || shown().is_some_and(|c| c.trusted == Some(true));
+    let exists = move || shown().is_some_and(|c| c.exists);
 
-    card()
-        .test_id("ca")
-        .child(card_header(
-            "CA",
-            "Local certificate authority",
-            "Signs the certificates of HTTPS sites",
-            dynamic(move || {
-                let (label, tone) = match shown() {
-                    None => ("…", colors::IDLE),
-                    Some(c) if !c.exists => ("Not made yet", colors::IDLE),
-                    Some(c) => match c.trusted {
-                        Some(true) => ("Trusted", colors::OK),
-                        Some(false) => ("Not trusted", colors::WARN),
-                        None => ("Unknown", colors::WARN),
-                    },
-                };
-                status_pill(label, tone).into_element()
-            }),
-        ))
+    let about = dynamic(move || {
+        match ca.get() {
+        None => setting_caption("Signs the certificates of HTTPS sites.").into_element(),
+        Some(Err(e)) => setting_caption(e).text_color(colors::BAD).into_element(),
+        Some(Ok(c)) if !c.exists => setting_caption(
+            "Signs the certificates of HTTPS sites. It is made with the first one, or now with Make and trust. Browsers then accept them.",
+        )
+        .into_element(),
+        Some(Ok(c)) => setting_caption(c.name).into_element(),
+    }
+    });
+    let controls = actions()
         .child(dynamic(move || {
-            match ca.get() {
-                None => view().into_element(),
-                Some(Err(e)) => text(e).text_sm().text_color(colors::BAD).into_element(),
-                Some(Ok(c)) if !c.exists => muted(
-                    "It is made with the first HTTPS site, or now with Make and trust. Browsers then accept the sites' certificates.",
+            let (label, tone) = match shown() {
+                None => ("…", colors::IDLE),
+                Some(c) if !c.exists => ("Not made yet", colors::IDLE),
+                Some(c) => match c.trusted {
+                    Some(true) => ("Trusted", colors::OK),
+                    Some(false) => ("Not trusted", colors::WARN),
+                    None => ("Unknown", colors::WARN),
+                },
+            };
+            status_pill(label, tone).into_element()
+        }))
+        .child(when(exists, move || {
+            ibtn_sm(icons::FOLDER, "Show file", Variant::Ghost).on_press(move || {
+                if let Some(c) = untracked(shown) {
+                    store.show_in_folder(PathBuf::from(c.cert));
+                }
+            })
+        }))
+        .child(when(
+            move || shown().is_some() && !trusted(),
+            move || {
+                ibtn_sm(
+                    icons::SHIELD,
+                    move || if exists() { "Trust" } else { "Make and trust" },
+                    Variant::Secondary,
                 )
-                .into_element(),
-                Some(Ok(c)) => view()
+                .test_id("trust-ca")
+                .disabled(move || store.busy())
+                .on_press(move || {
+                    store.run_job("Trust the local CA", |b, _| b.trust_ca(true));
+                })
+            },
+        ))
+        .child(when(trusted, move || {
+            ibtn_sm(icons::CLOSE, "Remove trust", Variant::Secondary)
+                .test_id("untrust-ca")
+                .disabled(move || store.busy())
+                .on_press(move || {
+                    store.run_job("Remove trust in the local CA", |b, _| b.trust_ca(false));
+                })
+        }));
+
+    setting_item()
+        .test_id("ca")
+        .child(setting("Local certificate authority", about, controls))
+        .child(when(exists, move || {
+            dynamic(move || {
+                let Some(c) = shown() else {
+                    return view().into_element();
+                };
+                view()
                     .gap_2()
-                    .child(text(c.name.clone()).text_sm().text_color(colors::TEXT))
-                    .children(c.rows.iter().map(|(label, value)| {
-                        view()
-                            .flex_row()
-                            .items_start()
-                            .gap_3()
-                            .child(
-                                text(*label)
-                                    .w(px(90.0))
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .text_color(colors::TEXT_FAINT),
-                            )
-                            .child(mono(value.clone()).flex_1().min_w(px(0.0)))
-                    }))
                     .children((c.trusted == Some(false)).then(|| {
                         warning(
-                            "Not trusted: browsers warn about the HTTPS sites until it is.".to_owned(),
+                            "Not trusted: browsers warn about the HTTPS sites until it is."
+                                .to_owned(),
                             colors::WARN,
                         )
                     }))
-                    .child(
-                        text(wsv_core::platform::BROWSER_TRUST_NOTE)
-                            .text_xs()
-                            .text_color(colors::TEXT_FAINT),
-                    )
-                    .into_element(),
-            }
+                    .children(c.rows.iter().map(|(label, value)| {
+                        detail_row(setting_caption(*label), mono(value.clone()))
+                    }))
+                    .child(setting_caption(wsv_core::platform::BROWSER_TRUST_NOTE))
+                    .into_element()
+            })
         }))
-        .child(view().flex_1())
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(when(
-                    move || shown().is_some() && !trusted(),
-                    move || {
-                        let label = if shown().is_some_and(|c| c.exists) {
-                            "Trust"
-                        } else {
-                            "Make and trust"
-                        };
-                        ibtn(icons::SHIELD, label, Variant::Secondary)
-                            .test_id("trust-ca")
-                            .disabled(move || store.busy())
-                            .on_press(move || {
-                                store.run_job("Trust the local CA", |b, _| b.trust_ca(true));
-                            })
-                    },
+}
+
+/// wsv's own folders and files: a line each, the whole path in a tooltip.
+fn locations_items(store: Store) -> View {
+    let rows = signal(Vec::<(String, String)>::new());
+    let backend = store.backend();
+    spawn(async move {
+        if let Ok(list) = blocking(move || backend.locations()).await {
+            rows.set(list);
+        }
+    });
+    view().test_id("locations").child(dynamic(move || {
+        view()
+            .children(rows.get().into_iter().map(|(label, path)| {
+                let open = PathBuf::from(&path);
+                setting_item().child(setting(
+                    label,
+                    path_line(path),
+                    ibtn_sm(icons::FOLDER, "Show", Variant::Ghost)
+                        .on_press(move || store.show_in_folder(open.clone())),
                 ))
-                .child(when(trusted, move || {
-                    ibtn(icons::CLOSE, "Remove trust", Variant::Secondary)
-                        .test_id("untrust-ca")
-                        .disabled(move || store.busy())
-                        .on_press(move || {
-                            store.run_job("Remove trust in the local CA", |b, _| b.trust_ca(false));
-                        })
-                }))
-                .child(when(
-                    move || shown().is_some_and(|c| c.exists),
-                    move || {
-                        ibtn(icons::FOLDER, "Show file", Variant::Ghost)
-                            .on_press(move || {
-                                if let Some(c) = shown() {
-                                    store.show_in_folder(PathBuf::from(c.cert));
-                                }
-                            })
-                    },
-                )),
+            }))
+            .into_element()
+    }))
+}
+
+/// A path on one line, cut in its middle; its tooltip has all of it.
+fn path_line(path: String) -> View {
+    view()
+        .min_w(px(0.0))
+        .tooltip(bubble(path.clone()).into_element())
+        .child(
+            mono(path)
+                .number_of_lines(1)
+                .text_overflow(EllipsizeMode::Middle),
         )
 }
 
-fn locations_card(store: Store) -> View {
-    let rows = signal(Vec::<(String, String)>::new());
+/// The one location the user picks: where new sites go.
+fn document_root_item(store: Store) -> View {
     let root = signal(None::<RootInfo>);
     // Again after every job: changing the document root is one.
     effect(move || {
         store.changes.get();
         let backend = store.backend();
         spawn(async move {
-            if let Ok((list, info)) =
-                blocking(move || (backend.locations(), backend.document_root())).await
-            {
-                rows.set(list);
+            if let Ok(info) = blocking(move || backend.document_root()).await {
                 root.set(info);
             }
         });
     });
-    card()
-        .test_id("locations")
-        .child(dynamic(move || {
-            view()
-                .gap_3()
-                .children(rows.get().into_iter().map(|(label, path)| {
-                    let open = PathBuf::from(&path);
-                    location_row(&label, mono(path).flex_1().min_w(px(200.0))).child(
-                        ibtn(icons::FOLDER, "Show", Variant::Ghost)
-                            .on_press(move || store.show_in_folder(open.clone())),
-                    )
-                }))
-                .into_element()
-        }))
-        .child(dynamic(move || match root.get() {
-            Some(info) => document_root_row(store, info).into_element(),
-            None => view().into_element(),
-        }))
+    view().child(dynamic(move || match root.get() {
+        Some(info) => document_root_row(store, info).into_element(),
+        None => view().into_element(),
+    }))
 }
 
-/// A label, then what it names (then its buttons, added by the caller).
-fn location_row(label: &str, value: impl IntoElement) -> View {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_3()
-        .child(
-            text(label.to_owned())
-                .w(px(140.0))
-                .text_sm()
-                .text_color(colors::TEXT_MUTED),
-        )
-        .child(value)
-}
-
-/// The one location the user picks: where new sites go.
 fn document_root_row(store: Store, info: RootInfo) -> View {
     let path = fsutil::posix(&info.path);
     let (caption, tone) = match info.origin {
@@ -550,23 +601,17 @@ fn document_root_row(store: Store, info: RootInfo) -> View {
     let start = info.path.clone();
     let open = info.path.clone();
     let value = view()
-        .flex_1()
-        .min_w(px(200.0))
         .gap(px(2.0))
-        .child(mono(path).test_id("document-root"))
-        .child(text(caption).text_xs().text_color(tone));
-    location_row("Document root", value)
-        .pt_3()
-        .border_t_1()
-        .border_color(colors::BORDER)
+        .child(path_line(path).test_id("document-root"))
+        .child(setting_caption(caption).text_color(tone));
+    let controls = actions()
         .child(
-            ibtn(icons::EDIT, "Change…", Variant::Secondary)
-                .test_id("change-document-root")
-                .disabled(move || locked || store.busy())
-                .on_press(move || pick_document_root(store, start.clone())),
+            ibtn_sm(icons::FOLDER, "Show", Variant::Ghost)
+                .disabled(move || !info.exists)
+                .on_press(move || store.show_in_folder(open.clone())),
         )
         .children(custom.then(|| {
-            ibtn(icons::REFRESH, "Use default", Variant::Ghost)
+            ibtn_sm(icons::REFRESH, "Use default", Variant::Ghost)
                 .test_id("reset-document-root")
                 .disabled(move || store.busy())
                 .on_press(move || {
@@ -576,12 +621,13 @@ fn document_root_row(store: Store, info: RootInfo) -> View {
                 })
         }))
         .child(
-            ibtn(icons::FOLDER, "Show", Variant::Ghost)
-                .disabled(move || !info.exists)
-                .on_press(move || store.show_in_folder(open.clone())),
-        )
+            ibtn_sm(icons::EDIT, "Change…", Variant::Secondary)
+                .test_id("change-document-root")
+                .disabled(move || locked || store.busy())
+                .on_press(move || pick_document_root(store, start.clone())),
+        );
+    setting_item().child(setting("Document root", value, controls))
 }
-
 /// The system's folder picker; the folder picked becomes the document root.
 fn pick_document_root(store: Store, current: PathBuf) {
     // The shell takes only native separators for the start folder.

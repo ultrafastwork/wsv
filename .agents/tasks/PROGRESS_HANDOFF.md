@@ -13,6 +13,8 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 - **Update button** (after v0.3.3): the sidebar's text link became a button above Logs and Settings (`shell::update_button`). One press installs and restarts (`Subject::Wsv` marks the job), with the progress on it; on the rail its glyph and a dot stay. A copy that can't replace itself opens Settings. Outlined, not filled: the filled violet is the page's primary action. The release notes stay in Settings.
 
+- **Settings layout** (after 0.3.5, not released): one card (`ui::panel`) per group, all as wide, one under another, with the group's name at its left (above it under 1200 points): `pages/settings.rs::group`, `ui::setting`, `ui::setting_item`. A version without cards was dropped because it didn't match the other screens; no lines between rows, the user found them too many. The options are switches, wsvd shows only the buttons that apply, Recent activity folds, paths are cut in the middle with a tooltip. Checked headless only (layout at 1920, 1400, 1000 and 700 wide); not yet looked at in a real window.
+
 ### Verified
 
 - fmt, clippy `-D warnings` (Windows, Linux, macOS targets): clean. Tests: 8 + 159 + 19 + 40 passed for v0.3.3; the GUI's are 19 + 42 with the update button.

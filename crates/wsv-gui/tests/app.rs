@@ -29,6 +29,8 @@ use wsv_gui::update::{Found, Offer};
 use wsv_gui::{App, AppProps};
 
 const WAIT: Duration = Duration::from_secs(5);
+/// Too long for a row of Settings on a narrow window.
+const LONG_PATH: &str = "C:/Users/somebody-with-a-long-name/AppData/Local/wsv/a-folder/another-folder/one-more-folder/logs/wsvd.log";
 
 /// Services that start and stop as asked, and a log of every call.
 #[derive(Default)]
@@ -233,7 +235,10 @@ impl Backend for Fake {
     }
 
     fn locations(&self) -> Vec<(String, String)> {
-        vec![("Data folder".into(), "C:/fake/data".into())]
+        vec![
+            ("Data folder".into(), "C:/fake/data".into()),
+            ("Supervisor log".into(), LONG_PATH.into()),
+        ]
     }
 
     fn config_files(&self, kind: ServiceKind) -> Vec<ConfigEntry> {
@@ -1240,6 +1245,88 @@ fn settings_save_options_and_control_the_supervisor() {
         "text:Not running. The services work as usual, but nothing restarts one that stops.",
     )
     .unwrap();
+}
+
+#[test]
+fn settings_fold_the_recent_activity() {
+    let fake = Arc::new(Fake::default());
+    let mut app = start(fake.clone());
+    app.press("id:side-settings").unwrap();
+    app.wait_for("text:wsvd isn't running, so nothing is recorded.")
+        .unwrap();
+    // Only what can be done now: nothing to stop, restart or fold.
+    for id in ["stop-wsvd", "restart-wsvd", "toggle-activity"] {
+        assert_eq!(app.screen().count(&format!("id:{id}")).unwrap(), 0, "{id}");
+    }
+    app.press("id:start-wsvd").unwrap();
+    app.wait_for("text:Nginx stopped unexpectedly; restarting it.")
+        .unwrap();
+    app.wait_for("id:restart-wsvd").unwrap();
+    app.wait_for_gone("id:start-wsvd", WAIT).unwrap();
+    app.press("id:toggle-activity").unwrap();
+    app.wait_for_gone("text:Nginx stopped unexpectedly; restarting it.", WAIT)
+        .unwrap();
+    app.press("id:toggle-activity").unwrap();
+    app.wait_for("text:Nginx stopped unexpectedly; restarting it.")
+        .unwrap();
+}
+
+/// A group's name stands beside its card on a wide window and above it on a
+/// narrower one. At every width the cards line up and hold their rows.
+#[test]
+fn settings_fit_every_width() {
+    let fake = Arc::new(Fake::default());
+    *fake.root.lock().unwrap() = Some(LONG_PATH.into());
+    let mut app = start(fake.clone());
+    app.press("id:side-settings").unwrap();
+    app.wait_for("id:reset-document-root").unwrap();
+    app.wait_for("text:2036-11-30 09:15 UTC").unwrap();
+    app.wait_for("text:Data folder").unwrap();
+    for (width, beside) in [
+        (1920.0, true),
+        (1400.0, true),
+        (1000.0, false),
+        (700.0, false),
+    ] {
+        app.set_viewport(Size::new(Points(width), Points(900.0)))
+            .unwrap();
+        app.settle();
+        let at = |id: &str| app.screen().layout(id).unwrap().unwrap().bounds;
+        let (name, rows) = (at("text:Supervisor"), at("id:supervisor"));
+        let card = at("id:settings-supervisor");
+        for id in ["general", "https", "files"] {
+            let other = at(&format!("id:settings-{id}"));
+            assert_eq!(other.origin.x, card.origin.x, "{id} at {width}");
+            assert_eq!(other.size.width, card.size.width, "{id} at {width}");
+        }
+        if beside {
+            assert!(card.origin.x.0 >= name.origin.x.0 + 240.0, "{width}");
+        } else {
+            assert_eq!(card.origin.x, name.origin.x, "{width}");
+            assert!(card.origin.y > name.origin.y, "{width}");
+        }
+        let end = |b: nsh_engine::Bounds<Points>| b.origin.x.0 + b.size.width.0;
+        for id in [
+            "check-update",
+            "change-document-root",
+            "reset-document-root",
+            "document-root",
+            "start-wsvd",
+            "auto-start",
+            "restart-crashed",
+            "wsvd-log",
+            "trust-ca",
+            "locations",
+        ] {
+            let b = at(&format!("id:{id}"));
+            assert!(
+                end(b) <= end(rows) + 0.5,
+                "{id} at {width}: {b:?} in {rows:?}"
+            );
+        }
+        // Paths stay on one line.
+        assert!(at("id:document-root").size.height.0 < 24.0, "{width}");
+    }
 }
 
 #[test]

@@ -131,6 +131,16 @@ pub mod size {
     pub const OVERVIEW_COLUMNS: &str = "minmax(0, 1.55fr) minmax(0, 1fr)";
     pub const DETAIL_COLUMNS: &str = "minmax(0, 1.4fr) minmax(0, 1fr)";
 
+    // Settings: a card per group.
+    /// A group's name, then its card.
+    pub const SETTINGS_COLUMNS: &str = "240px minmax(0, 1fr)";
+    /// Inside a card, around its rows (which have [SETTING_PAD] too).
+    pub const SETTINGS_CARD_PAD: (f32, f32) = (4.0, 16.0);
+    /// Above and below a row.
+    pub const SETTING_PAD: f32 = 12.0;
+    /// The least width of a row's text: its control wraps before that.
+    pub const SETTING_TEXT_MIN: f32 = 260.0;
+
     // Cards.
     pub const CARD_RADIUS: f32 = 8.0;
     pub const CARD_HEAD_PAD: (f32, f32) = (14.0, 16.0);
