@@ -1,6 +1,6 @@
 # Progress Handoff
 
-## Current Session: DONE (MySQL 8.4.13.1 in the catalog; not released yet)
+## Current Session: DONE (MySQL 8.4.13.1 in the catalog; released as v0.3.2)
 
 Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
@@ -18,7 +18,7 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 ### Still to do
 
-- **Release** (e.g. v0.3.2): the catalog is embedded, so users get MySQL 8.4.13.1 only with a new wsv. The user's live MySQL in `C:\tools\mysql` was not touched.
+- Released as **v0.3.2** (`scripts/release.ps1`, tried with `-NoPublish` first). The user's installed wsv was 0.3.0 at the time and has to be updated in Settings > Updates; their live MySQL in `C:\tools\mysql` was not touched and can then be upgraded.
 - Not in the catalog: the MySQL 9.7 LTS line (newest 9.7.4.1; its Windows build exists upstream).
 - Optional: the tray's site list (ask first); download updates in the background; "Skip this version"; `wsv self-update` for CLI-only users; an uninstaller.
 - Not checked by hand since v0.3.1: the tray's update entry and tooltip, and clicking the update notification.
@@ -29,4 +29,4 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 - `C:\tools\wsv-sandbox\sandbox-env.ps1` still calls `D:\cargo-target\release\wsv.exe`, which no longer exists. Dot-source it for the environment and run `D:\cargo-target\wsv\release\wsv.exe` directly.
 - `cdn.mysql.com` was slow (0.2–0.5 MB/s); all four MySQL builds are about 1.3 GB. To test in the sandbox, stop MySQL first: an install refuses while it runs.
 - Disk cleanup: the sandbox's upgrade backup and the marker database were removed; sandbox MySQL is stopped. The dev build was kept.
-- Free space after: C: 45.9 GB, D: 100.5 GB.
+- Free space after: C: 45.3 GB, D: 97.6 GB.
