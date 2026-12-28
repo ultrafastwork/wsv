@@ -1,6 +1,6 @@
 # Progress Handoff
 
-## Current Session: DONE (only wsv's own sites are sites; the generated admin password is shown; lower-case names). Not released yet
+## Current Session: DONE (only wsv's own sites are sites; the generated admin password is shown; lower-case names; released as v0.3.3). The update button is on `main`, not released
 
 Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
@@ -11,16 +11,20 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 - `site::slug` always gives lower case ("WP" becomes `wp`, `wp.local`); the typed text stays the default title. Existing sites keep their names.
 - The GUI's generated admin password was lost when the form closed (core reports only a password it generated itself). `NewSite::generated_password` and `Done::password` now show it in the result's toast, with a copy button, until dismissed. A typed password isn't shown again.
 
+- **Update button** (after v0.3.3): the sidebar's text link became a button above Logs and Settings (`shell::update_button`). One press installs and restarts (`Subject::Wsv` marks the job), with the progress on it; on the rail its glyph and a dot stay. A copy that can't replace itself opens Settings. Outlined, not filled: the filled violet is the page's primary action. The release notes stay in Settings.
+
 ### Verified
 
-- fmt, clippy `-D warnings` (Windows, Linux, macOS targets): clean. Tests: 8 + 159 + 19 + 40 passed.
+- fmt, clippy `-D warnings` (Windows, Linux, macOS targets): clean. Tests: 8 + 159 + 19 + 40 passed for v0.3.3; the GUI's are 19 + 42 with the update button.
+- Update button in a real window (a throwaway build with a faked update, sandbox data, its own app id), at 1920, 1000 and 800 wide, idle and downloading: `.agents/screenshots/update-button.png` (local). Not run: a real update through it.
+- Release v0.3.3: dry run first, then published; `latest.json` of the latest release says 0.3.3.
 - Sandbox CLI: `site create WP` made `www/wp`; a folder of the user's was not listed, and create over it and delete of it were refused; a site without its record was still listed and deleted.
 - Live, read-only: `site list` shows only `wp`; `site info multay-one` is refused.
 - Site creation through the installed 0.3.2 GUI (`http://wp.local`, `D:/projects/wp`) worked; front page, a post, REST API and the login page load.
 
 ### Still to do
 
-- Release (0.3.3) so the user's installed wsv gets this; ask first.
+- Release 0.3.4 with the update button; ask first.
 - Not checked: the password toast in a real window (only headless), and a full GUI create with the installer on this build (the sandbox needs port 80, which the live Nginx holds).
 - Not in the catalog: the MySQL 9.7 LTS line.
 - Optional: the tray's site list (ask first); download updates in the background; "Skip this version"; `wsv self-update` for CLI-only users; an uninstaller.
