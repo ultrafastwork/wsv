@@ -11,7 +11,7 @@ use crate::shell::{self, header, page};
 use crate::store::{Store, Tone, UpdateState, store};
 use crate::ui::theme::{self as colors, size};
 use crate::ui::{
-    Variant, bubble, card_head, ibtn_sm, icons, mono, panel, setting, setting_caption,
+    Variant, btn_sm, bubble, card_head, ibtn_sm, icons, mono, panel, setting, setting_caption,
     setting_item, status_pill, toggle, warning,
 };
 use nsh_core::EllipsizeMode;
@@ -96,6 +96,10 @@ fn updates_item(store: Store) -> impl IntoElement {
         UpdateState::Available(o) => Some(o),
         _ => None,
     };
+    // Found, but the user doesn't want to hear about it.
+    let skipped = move || {
+        offer().is_some() && store.settings.with(Option::is_some) && store.offer().is_none()
+    };
     let can = move || installable.with(|i| matches!(i, Some(Ok(()))));
     let notes = move || offer().and_then(|o| o.notes);
     let refusal = move || installable.with(|i| i.as_ref().and_then(|r| r.clone().err()));
@@ -105,6 +109,11 @@ fn updates_item(store: Store) -> impl IntoElement {
             format!("This is wsv {}.", wsv_core::VERSION)
         }
         UpdateState::UpToDate => format!("wsv {} is the newest release.", wsv_core::VERSION),
+        UpdateState::Available(o) if skipped() => format!(
+            "wsv {} is available, but you skipped it (this is {}). wsv tells you about the next one.",
+            o.version,
+            wsv_core::VERSION
+        ),
         UpdateState::Available(o) => format!(
             "wsv {} is available (this is {}). It brings the newest stack releases with it.",
             o.version,
@@ -118,6 +127,7 @@ fn updates_item(store: Store) -> impl IntoElement {
                 UpdateState::Unknown => ("Not checked", colors::IDLE),
                 UpdateState::Checking => ("Checking…", colors::IDLE),
                 UpdateState::UpToDate => ("Up to date", colors::OK),
+                UpdateState::Available(_) if skipped() => ("Skipped", colors::IDLE),
                 UpdateState::Available(_) => ("Update available", colors::WARN),
                 UpdateState::Failed(_) => ("Couldn't check", colors::BAD),
             };
@@ -129,6 +139,20 @@ fn updates_item(store: Store) -> impl IntoElement {
                 .disabled(move || state.get() == UpdateState::Checking)
                 .on_press(move || store.check_update()),
         )
+        .child(when(
+            move || offer().is_some() && !skipped(),
+            move || {
+                btn_sm("Skip this version", Variant::Ghost)
+                    .test_id("skip-update")
+                    .disabled(move || store.busy() || store.settings.with(Option::is_none))
+                    .on_press(move || store.skip_update(untracked(offer).map(|o| o.version)))
+            },
+        ))
+        .child(when(skipped, move || {
+            btn_sm("Don't skip", Variant::Secondary)
+                .test_id("unskip-update")
+                .on_press(move || store.skip_update(None))
+        }))
         .child(when(
             move || offer().is_some(),
             move || {

@@ -116,6 +116,8 @@ pub fn App(props: AppProps) -> impl IntoElement {
     store.load_sites();
     // The supervisor, if the settings start it; then its push, if it runs.
     store.start_up();
+    // A skipped version stays quiet from the start.
+    store.load_settings();
     store.check_update();
     // The uninstaller asks this copy to quit.
     let quit_signal = stored(

@@ -205,7 +205,7 @@ impl Backend for Fake {
     }
 
     fn settings(&self) -> Settings {
-        *self.settings.lock().unwrap()
+        self.settings.lock().unwrap().clone()
     }
 
     fn save_settings(&self, s: &Settings) -> Result<(), Error> {
@@ -213,7 +213,7 @@ impl Backend for Fake {
             "save auto_start={} restart={}",
             s.supervisor.auto_start, s.supervisor.restart_crashed
         ));
-        *self.settings.lock().unwrap() = *s;
+        *self.settings.lock().unwrap() = s.clone();
         Ok(())
     }
 
@@ -1079,6 +1079,54 @@ fn a_newer_wsv_shows_and_installs_from_settings() {
     wait_for_call(&mut app, &fake, "update 9.9.9");
     app.wait_for("text:wsv 9.9.9 is installed: restarting.")
         .unwrap();
+}
+
+#[test]
+fn a_skipped_version_stays_quiet_until_the_next_one() {
+    let fake = Arc::new(Fake {
+        newer: Mutex::new(Some("9.9.9")),
+        ..Fake::default()
+    });
+    let mut app = start_with(fake.clone(), Some(Clock::manual(SystemTime::now())));
+    app.wait_for("id:update-available").unwrap();
+    app.press("id:side-settings").unwrap();
+    app.press("id:skip-update").unwrap();
+    app.wait_for_gone("id:update-available", WAIT).unwrap();
+    wait_for_call(&mut app, &fake, "save auto_start=false restart=true");
+    assert_eq!(
+        fake.settings.lock().unwrap().updates.skipped.as_deref(),
+        Some("9.9.9")
+    );
+    // Check now still shows it, with the way back.
+    app.press("id:check-update").unwrap();
+    wait_for_checks(&mut app, &fake, 2);
+    app.wait_for("text:Skipped").unwrap();
+    app.wait_for("text:Install 9.9.9 and restart").unwrap();
+    assert!(!app.shows("Update & restart"));
+    app.press("id:unskip-update").unwrap();
+    app.wait_for("id:update-available").unwrap();
+
+    // Skipped again; the next release is offered as usual.
+    app.press("id:skip-update").unwrap();
+    app.wait_for_gone("id:update-available", WAIT).unwrap();
+    *fake.newer.lock().unwrap() = Some("9.9.10");
+    app.fast_forward(Duration::from_secs(60 * 60)).unwrap();
+    app.wait_for("id:update-available").unwrap();
+    app.wait_for("text:9.9.10").unwrap();
+}
+
+#[test]
+fn a_version_skipped_earlier_is_quiet_at_launch() {
+    let fake = Arc::new(Fake {
+        newer: Mutex::new(Some("9.9.9")),
+        ..Fake::default()
+    });
+    fake.settings.lock().unwrap().updates.skipped = Some("9.9.9".into());
+    let mut app = start(fake.clone());
+    wait_for_checks(&mut app, &fake, 1);
+    app.press("id:side-settings").unwrap();
+    app.wait_for("text:Skipped").unwrap();
+    assert!(!app.shows("Update & restart"));
 }
 
 /// The app lives in the tray for weeks: a release published after launch

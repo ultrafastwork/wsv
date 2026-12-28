@@ -7,7 +7,7 @@
 use crate::MainWindow;
 use crate::backend::Action;
 use crate::model::{Overall, overall, tray_tooltip};
-use crate::store::{Page, Store, UpdateState};
+use crate::store::{Page, Store};
 use crate::ui::theme::{TRAY_NONE, TRAY_OK, TRAY_SOME};
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::{MenuItem, quit, set_tray, tray};
@@ -36,10 +36,7 @@ pub(crate) fn install(store: Store, main: MainWindow) {
         })
     });
     let busy = computed(move || store.busy());
-    let update = computed(move || match store.update.get() {
-        UpdateState::Available(o) => Some(o.version),
-        _ => None,
-    });
+    let update = computed(move || store.offer().map(|o| o.version));
     let open_updates = move || {
         store.open(Page::Settings);
         main.show();

@@ -479,6 +479,26 @@ impl Store {
         });
     }
 
+    /// The newer wsv to tell about: what the feed offers, unless the user
+    /// skipped that version. Nothing until the settings say.
+    pub fn offer(self) -> Option<Offer> {
+        let UpdateState::Available(offer) = self.update.get() else {
+            return None;
+        };
+        let skipped = self
+            .settings
+            .with(|s| s.as_ref().map(|s| s.updates.skipped.clone()))?;
+        (skipped.as_deref() != Some(offer.version.as_str())).then_some(offer)
+    }
+
+    /// "Skip this version" (`None`: undo it), saved in the settings.
+    pub fn skip_update(self, version: Option<String>) {
+        if let Some(mut s) = untracked(|| self.settings.get()) {
+            s.updates.skipped = version;
+            self.save_settings(s);
+        }
+    }
+
     /// Install `offer` as a job, then restart into it.
     pub fn install_update(self, offer: Offer) {
         let title = format!("Update wsv to {}", offer.version);
@@ -504,10 +524,10 @@ impl Store {
     /// Save changed settings (and tell the supervisor). Shown at once; a
     /// failure puts the saved ones back.
     pub fn save_settings(self, next: Settings) {
-        if untracked(|| self.settings.get()) == Some(next) {
+        if untracked(|| self.settings.with(|s| s.as_ref() == Some(&next))) {
             return;
         }
-        self.settings.set(Some(next));
+        self.settings.set(Some(next.clone()));
         let backend = self.backend();
         self.in_root(|| {
             spawn(async move {

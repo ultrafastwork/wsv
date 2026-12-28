@@ -9,10 +9,20 @@ use std::path::PathBuf;
 
 pub const FILE: &str = "settings.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub supervisor: SupervisorSettings,
+    pub updates: UpdateSettings,
+}
+
+/// Updates of wsv itself, in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// A version the user doesn't want to hear about ("Skip this version").
+    /// Only that one: the next newer release shows again.
+    pub skipped: Option<String>,
 }
 
 /// How the supervisor (`wsvd`) runs.
@@ -82,6 +92,9 @@ mod tests {
             supervisor: SupervisorSettings {
                 auto_start: true,
                 restart_crashed: false,
+            },
+            updates: UpdateSettings {
+                skipped: Some("9.9.9".into()),
             },
         };
         changed.save(&cfg).unwrap();

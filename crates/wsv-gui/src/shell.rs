@@ -11,7 +11,7 @@
 use crate::backend::Action;
 use crate::model::{self, Svc, listed_tally, site_state};
 use crate::pages;
-use crate::store::{Notice, Page, Store, Subject, Tone, UpdateState, store};
+use crate::store::{Notice, Page, Store, Subject, Tone, store};
 use crate::ui::theme::{self as colors, size};
 use crate::ui::{
     Variant, btn_sm, bubble, group_label, icon, icon_btn_sized, icons, mono, monogram, muted,
@@ -571,10 +571,7 @@ fn update_button(store: Store) -> impl IntoElement {
             installable.set(r.is_ok());
         }
     });
-    let offer = computed(move || match store.update.get() {
-        UpdateState::Available(o) => Some(o),
-        _ => None,
-    });
+    let offer = computed(move || store.offer());
     let version = move || offer.with(|o| o.as_ref().map(|o| o.version.clone()).unwrap_or_default());
     let updating = computed(move || store.busy_on(&Subject::Wsv));
     let fraction = move || store.job.with(|j| j.as_ref().and_then(|j| j.fraction));
