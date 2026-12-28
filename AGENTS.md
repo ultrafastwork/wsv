@@ -19,7 +19,7 @@
 
 ### Installed Commands
 
-Users install the signed release into `%LOCALAPPDATA%\Programs\wsv` (`scripts/install.ps1`; on `PATH`, Start Menu shortcut `wsv`), and `wsv-gui` updates itself from the GitHub releases of `ultrafastwork/wsv` (Settings > Updates). The user's own laptop runs that release install too (since v0.2.0; the old `cargo install` copies were removed). To try changes, run the builds in `D:\cargo-target` or publish a release; the updater replaces only a folder that holds `.wsv-app`.
+Users install the signed release into `%LOCALAPPDATA%\Programs\wsv` (`scripts/install.ps1`; on `PATH`, Start Menu shortcut `wsv`), and `wsv-gui` updates itself from the GitHub releases of `ultrafastwork/wsv` (Settings > Updates). The user's own laptop runs that release install too (since v0.2.0; the old `cargo install` copies were removed). To try changes, run the builds in `D:\cargo-target\wsv` or publish a release; the updater replaces only a folder that holds `.wsv-app`.
 
 ```pwsh
 irm https://raw.githubusercontent.com/ultrafastwork/wsv/main/scripts/install.ps1 | iex   # install or repair the latest release
@@ -90,7 +90,7 @@ LICENSE.md              # FSL-1.1-ALv2 (fair source; Apache 2.0 after two years)
 ### Commands
 
 ```pwsh
-cargo build --release                      # binaries: D:\cargo-target\release\wsv.exe, wsv-gui.exe
+cargo build --release                      # binaries: D:\cargo-target\wsv\release\wsv.exe, wsv-gui.exe
 cargo run -p wsv-cli -- stack status       # dev run
 cargo run -p wsv-gui                       # the desktop app (first build of NSH takes minutes)
 cargo fmt --all
@@ -105,7 +105,7 @@ pwsh scripts/bench.ps1                     # needs hyperfine (scoop install hype
 
 ### Rules
 
-- **Build output lives on D:.** `%USERPROFILE%\.cargo\config.toml` sets `build.target-dir = "D:/cargo-target"` (C: is short on space), shared by all Rust projects, so there is no `target/` in the repo. Ask cargo for it (`cargo metadata --format-version 1 --no-deps`, `target_directory`) instead of hardcoding `target\`. `cargo install --path` ignores that setting (it builds in a temp folder on C:), so always pass `--target-dir D:/cargo-target`. rust-analyzer builds into its own subfolder (VS Code `rust-analyzer.cargo.targetDir: true`), so it no longer locks the DLLs cargo needs. Clean up at the end of every session (see **Disk Cleanup** below), not after every build (NSH rebuilds take minutes). The paging file is on D: as well (C: fixed at 2 GB, D: 16–32 GB; set 2026-11-22), but Windows has skipped D: at boot: if `Get-CimInstance Win32_PageFileUsage` lacks D: and builds fail with out-of-memory errors, ask the user before adding it live (elevated `NtCreatePagingFile`) or stopping rust-analyzer. Use `-j 4` when memory is tight.
+- **Build output lives on D:.** `.cargo/config.toml` (this machine only, ignored by git) sets `build.target-dir = "D:/cargo-target/wsv"` (C: is short on space), so there is no `target/` in the repo. The folder is wsv's own: `cargo clean` here doesn't touch other projects, which have theirs beside it. A new clone or worktree lacks that file and falls back to the shared `D:/cargo-target` from `%USERPROFILE%\.cargo\config.toml`: give it its own folder (e.g. `D:/cargo-target/wsv-<name>`) and never run `cargo clean` before that. Ask cargo for it (`cargo metadata --format-version 1 --no-deps`, `target_directory`) instead of hardcoding `target\`. `cargo install --path` ignores that setting (it builds in a temp folder on C:), so always pass `--target-dir D:/cargo-target/wsv`. rust-analyzer builds into its own subfolder (VS Code `rust-analyzer.cargo.targetDir: true`), so it no longer locks the DLLs cargo needs. Keep the dev build between sessions (NSH rebuilds take minutes); clean it only when space is low (see **Disk Cleanup** below). The paging file is on D: as well (C: fixed at 2 GB, D: 16–32 GB; set 2026-11-22), but Windows has skipped D: at boot: if `Get-CimInstance Win32_PageFileUsage` lacks D: and builds fail with out-of-memory errors, ask the user before adding it live (elevated `NtCreatePagingFile`) or stopping rust-analyzer. Use `-j 4` when memory is tight.
 - **Cross-platform:** the CLI and core build for Windows, Linux (Phase 7b-1) and macOS (7b-2). `wsv-gui` is Windows-only (`cfg(target_os = "windows")`) **on purpose**: the GUI for Linux/macOS (Phase 7c) is deferred because the user only uses a Windows laptop now; don't start it unless asked. Unix paths are per-user XDG; PHP runs as php-fpm on Unix. Test Linux in WSL with the musl build; the WSL user's distro nginx/redis are disabled for that. macOS can only be compile-checked here; the user tests on a Mac. On macOS the Nginx master runs as root through `platform::root_command` (only root may listen on 127.0.0.1:80), sites also get `::1` hosts entries, and other users' sockets are invisible (`process::listeners` probes service ports instead).
 - **Quality gates before calling anything done:** fmt check, clippy `-D warnings`, tests, real command runs, benchmarks.
 - **No `tokio` or other async runtime in the CLI path.** Parallel work uses `std::thread::scope`. (NSH runs tokio inside `wsv-gui` only; `cargo tree -p wsv-cli -i tokio` must stay empty.)
@@ -125,7 +125,7 @@ pwsh scripts/bench.ps1                     # needs hyperfine (scoop install hype
 - **Releases and the updater:** bump `version` in `[workspace.package]` and commit, then run `pwsh scripts/release.ps1` (`-NoPublish` to try it first). It builds and packs `wsv-<ver>-windows-x86_64.zip` (`wsv\` plus `.wsv-app`), writes and signs `latest.json` (`nsh update-manifest`, Ed25519), verifies it against the app's own key, and publishes GitHub release `v<ver>` on `ultrafastwork/wsv`. The secret key lives only in `%USERPROFILE%\.wsv-release\wsv.secret` (or `$env:WSV_RELEASE_KEY`): never commit it, print it or pass it as an argument. Its public half is `assets/release-key.pub`, embedded in `wsv-gui`. `nsh-updater` is in `wsv-gui` only (`src/update.rs`), never in the CLI. An update swaps the whole install folder (a running `wsv.exe` is renamed aside) and restarts the app, which restarts an outdated wsvd at launch.
 - **Repositories:** `origin` is `ultrafastwork/wsv` (public, history since v0.2.0). `archive` is the private `contactjavas/wsv` with the full earlier history (local branch `archive/main`). Push to `origin` only.
 - **Crate pins:** `ureq` stays on the `~3.5` that `nsh-core` requires (one ureq in the tree); move it when NSH does.
-- **Live stack:** read-only commands and start/stop/restart may run against `C:/tools/*`. Test install, use, site create and site delete in `C:\tools\wsv-sandbox\` with `NGINX_PATH`/`PHP_PATH`/`MYSQL_PATH`/`REDIS_PATH`/`VALKEY_PATH`/`MAILPIT_PATH`/`*_CONFIG_PATH`/`DOCUMENT_ROOT`/`WSV_DATA_DIR` overrides (`C:\tools\wsv-sandbox\sandbox-env.ps1` sets them). Leave services in the state you found them. Stop PHP with the same build that started it if you test with `D:\cargo-target\release\wsv.exe` while the global `wsv` runs the watchdog.
+- **Live stack:** read-only commands and start/stop/restart may run against `C:/tools/*`. Test install, use, site create and site delete in `C:\tools\wsv-sandbox\` with `NGINX_PATH`/`PHP_PATH`/`MYSQL_PATH`/`REDIS_PATH`/`VALKEY_PATH`/`MAILPIT_PATH`/`*_CONFIG_PATH`/`DOCUMENT_ROOT`/`WSV_DATA_DIR` overrides (`C:\tools\wsv-sandbox\sandbox-env.ps1` sets them). Leave services in the state you found them. Stop PHP with the same build that started it if you test with `D:\cargo-target\wsv\release\wsv.exe` while the global `wsv` runs the watchdog.
 - Always use PowerShell 7 (`pwsh`), never Windows PowerShell (`powershell.exe`), in commands and anywhere code shells out.
 
 ## Security
@@ -182,12 +182,13 @@ Agent files live in `.agents/` (tracked): `plans/`, `prompts/`, `tasks/`, `analy
 
 ## Disk Cleanup
 
-Both drives fill up fast. At the end of every session, after the quality gates pass and before committing, remove what the session left behind (keep `release/`: it holds the built `wsv.exe`/`wsv-gui.exe`):
+**Keep the dev build** (`D:\cargo-target\wsv\debug`) at the end of a session: the next one reuses it instead of rebuilding NSH for minutes. Run `cargo clean --profile dev` only when D: has less than 40 GB free or `D:\cargo-target\wsv` is over 30 GB. Clean only wsv's folder, never `D:\cargo-target` itself or another project's.
+
+At the end of every session, after the quality gates pass and before committing, remove what else the session left behind (keep `release/`: it holds the built `wsv.exe`/`wsv-gui.exe`):
 
 ```pwsh
-cargo clean --profile dev                  # D:\cargo-target\debug (~10 GB after GUI work)
 # cross-target and scratch output: only the folders this session created
-Remove-Item D:/cargo-target/x86_64-unknown-linux-musl, D:/cargo-target/x86_64-unknown-linux-gnu, D:/cargo-target/aarch64-apple-darwin, D:/cargo-target/x86_64-apple-darwin, D:/cargo-target/x86_64-pc-windows-msvc, D:/cargo-target/dist, D:/cargo-target/tmp -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item D:/cargo-target/wsv/x86_64-unknown-linux-musl, D:/cargo-target/wsv/x86_64-unknown-linux-gnu, D:/cargo-target/wsv/aarch64-apple-darwin, D:/cargo-target/wsv/x86_64-apple-darwin, D:/cargo-target/wsv/x86_64-pc-windows-msvc, D:/cargo-target/wsv/dist, D:/cargo-target/wsv/tmp -Recurse -Force -ErrorAction SilentlyContinue
 ```
 
 - Delete temp files and folders you made (scripts, downloads, extracted zips, screenshots) in `%TEMP%` or the scratchpad.

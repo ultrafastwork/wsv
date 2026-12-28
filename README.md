@@ -395,7 +395,7 @@ pwsh scripts/bench.ps1          # hyperfine; needs `scoop install hyperfine`
 The workspace's `version` in `Cargo.toml` is the release's version, so bump it first. Then, from a clean tree:
 
 ```pwsh
-pwsh scripts/release.ps1 -NoPublish   # build, pack and sign into D:\cargo-target\dist\<version>
+pwsh scripts/release.ps1 -NoPublish   # build, pack and sign into dist\<version> in the build folder
 pwsh scripts/release.ps1              # ...and publish GitHub release v<version> on ultrafastwork/wsv
 ```
 

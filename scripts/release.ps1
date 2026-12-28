@@ -27,7 +27,7 @@
     Build and sign into the output folder only.
 
 .PARAMETER Out
-    The output folder (default: D:\cargo-target\dist\<version>).
+    The output folder (default: dist\<version> in Cargo's target folder).
 
 .EXAMPLE
     pwsh scripts/release.ps1 -NoPublish
