@@ -637,7 +637,12 @@ impl Backend for Fake {
             install.map(|i| i.title.as_str()),
             install.map_or(0, |i| i.admin_password.chars().count()),
         ));
-        Ok(Done::new(format!("Site {} created.", s.name)))
+        Ok(Done {
+            password: install
+                .filter(|_| s.generated_password)
+                .map(|i| format!("generated:{}", i.admin_password.chars().count())),
+            ..Done::new(format!("Site {} created.", s.name))
+        })
     }
 
     fn delete_site(
@@ -1241,6 +1246,31 @@ fn create_a_site_with_a_password_for_the_session() {
         r#"create store install=true hosts=true password=Some("s3cret") wp=latest access=all title=Some("store") admin_password=20"#,
     );
     app.wait_for("text:Site store created.").unwrap();
+    // The form is gone: the result shows the password it generated.
+    app.wait_for("id:new-password").unwrap();
+    app.wait_for("text:generated:20").unwrap();
+}
+
+#[test]
+fn a_typed_admin_password_is_not_shown_again_and_names_are_lower_case() {
+    let fake = Arc::new(Fake {
+        has_password: true,
+        ..Fake::default()
+    });
+    let mut app = start(fake.clone());
+    app.press("id:side-new-site").unwrap();
+    app.type_text("id:site-name", "WP").unwrap();
+    app.wait_for("text:Opens at http://wp.local").unwrap();
+    app.clear("id:admin-password").unwrap();
+    app.type_text("id:admin-password", "my own").unwrap();
+    app.press("id:create-site").unwrap();
+    wait_for_call(
+        &mut app,
+        &fake,
+        r#"create wp install=true hosts=true password=None wp=latest access=all title=Some("WP") admin_password=6"#,
+    );
+    app.wait_for("text:Site wp created.").unwrap();
+    app.wait_for_gone("id:new-password", WAIT).unwrap();
 }
 
 #[test]

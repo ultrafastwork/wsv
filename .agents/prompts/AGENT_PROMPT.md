@@ -19,5 +19,6 @@ Waiting for user's instruction.
 
 - `wsv-gui` was redesigned as Direction A, "Control room", and released as v0.3.0. v0.3.1: the app checks for updates in the background (hourly with the window open, every 6 hours in the tray) and shows a newer wsv in the tray menu, its tooltip and a Windows notification; see `.agents/tasks/PROGRESS_HANDOFF.md`.
 - v0.3.2 is the latest release: it adds MySQL 8.4.13.1 to the catalog.
+- Unreleased on `main`: only sites wsv made are listed, the generated admin password is shown after a site is created, site names are lower case.
 - Open: the MySQL 9.7 LTS line is not in the catalog; the tray's optional site list (ask the user first).
 - To drive the real window, start `wsv-gui` from the app's terminal panel, not the agent's shell (its windows stay hidden); see the handoff's Notes.

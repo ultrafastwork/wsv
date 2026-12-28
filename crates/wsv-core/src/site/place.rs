@@ -102,7 +102,8 @@ pub(crate) struct Taken {
     pub domain: String,
 }
 
-/// Every site: records, plus the folders in the document root without one.
+/// Every site: records, plus the ones from before the records. The user's
+/// own folders in the document root take no name or domain.
 pub(crate) fn taken(cfg: &Config) -> Vec<Taken> {
     let (records, _) = record::all(cfg);
     let mut sites: Vec<Taken> = records
@@ -119,7 +120,9 @@ pub(crate) fn taken(cfg: &Config) -> Vec<Taken> {
                 continue;
             }
             let name = e.file_name().to_string_lossy().into_owned();
-            let path = cfg.site_dir(&name);
+            let Some(path) = super::older_site(cfg, &name) else {
+                continue;
+            };
             if sites
                 .iter()
                 .any(|s| same_or_inside(&s.path, &path) && same_or_inside(&path, &s.path))
@@ -256,7 +259,7 @@ pub fn check_domain(cfg: &Config, name: &str, given: Option<&str>) -> Result<Str
     Ok(domain)
 }
 
-/// The name must be free: no record, no folder in the document root.
+/// The name must be free: no site has it. (Its folder is [`check_path`]'s.)
 pub fn check_name(cfg: &Config, name: &str) -> Result<()> {
     super::validate_name(name, true)?;
     if record::load(cfg, name)?.is_some() {
@@ -266,13 +269,14 @@ pub fn check_name(cfg: &Config, name: &str) -> Result<()> {
             )),
         );
     }
-    let dir = cfg.site_dir(name);
-    if dir.exists() {
-        return Err(
-            Error::new(format!("Site directory already exists: {}", dir.display())).hint(format!(
-                "Choose another name, or remove it first: wsv site delete {name}"
-            )),
-        );
+    if let Some(dir) = super::older_site(cfg, name) {
+        return Err(Error::new(format!(
+            "Site {name} already exists: {}",
+            fsutil::posix(&dir)
+        ))
+        .hint(format!(
+            "Choose another name, or remove it first: wsv site delete {name}"
+        )));
     }
     Ok(())
 }
@@ -376,10 +380,30 @@ mod tests {
             ("DOCUMENT_ROOT", root.clone()),
             ("WSV_DATA_DIR", data.clone()),
             ("NGINX_PATH", tools.join("nginx")),
+            ("NGINX_CONFIG_PATH", tools.join("nginx-config")),
         ]);
         let cfg = Config::from_lookup(HashMap::new(), |k| {
             vars.get(k).map(|p| p.to_string_lossy().into_owned())
         });
+
+        // "blog" is a site from before the records: its Nginx config says so.
+        let conf = tools.join("nginx-config").join("sites").join("blog");
+        std::fs::create_dir_all(&conf).unwrap();
+        let served = fsutil::posix(&root.join("blog"));
+        std::fs::write(conf.join("blog.conf"), format!("root \"{served}\";\n")).unwrap();
+        // "own" is a folder of the user's: its name and domain are free, the
+        // folder isn't once something is in it.
+        let own = root.join("own");
+        std::fs::create_dir_all(&own).unwrap();
+        assert_eq!(
+            placement(&cfg, "own", None, None).unwrap().folder,
+            FolderOrigin::Existing
+        );
+        std::fs::write(own.join("notes.txt"), "").unwrap();
+        assert!(check_name(&cfg, "own").is_ok());
+        assert!(check_domain(&cfg, "own", None).is_ok());
+        let err = check_path(&cfg, "own", None).unwrap_err();
+        assert!(err.message.contains("not empty"), "{}", err.message);
 
         // Defaults
         let p = placement(&cfg, "shop", None, None).unwrap();

@@ -134,7 +134,7 @@ fn list(cfg: &Config, out: Out) -> ExitCode {
     let root = list.document_root.display();
     if list.sites.is_empty() {
         if list.document_root_exists {
-            println!("{DIM}No sites in {root}.{DIM:#}");
+            println!("{DIM}No sites yet. New ones go in {root}.{DIM:#}");
         } else {
             println!("{DIM}No sites yet: {root} does not exist.{DIM:#}");
         }
@@ -259,7 +259,7 @@ fn info(cfg: &Config, out: Out, name: Option<String>) -> ExitCode {
     row(
         "Record",
         &d.record.as_ref().map_or_else(
-            || "none (a folder in the document root)".to_owned(),
+            || "none (made before wsv kept records)".to_owned(),
             |r| r.display().to_string(),
         ),
     );

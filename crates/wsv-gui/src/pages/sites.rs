@@ -60,6 +60,9 @@ struct Form {
     title: Signal<String>,
     admin_user: Signal<String>,
     admin_password: Signal<String>,
+    /// The password the form generated: still in the field, the result
+    /// shows it again.
+    generated: Signal<String>,
     admin_email: Signal<String>,
     add_hosts: Signal<bool>,
     /// "latest", a release, or [`OTHER_VERSION`] (then `wp_other`).
@@ -230,6 +233,9 @@ impl Password {
 pub fn new_site() -> impl IntoElement {
     let store = store();
     let loaded: Signal<Sites> = store.sites;
+    // A fresh one each time the page opens; it is shown only here, and in
+    // the result once the site exists.
+    let generated = site::generate_admin_password().unwrap_or_default();
     let form = Form {
         start: signal(Start::New),
         source: signal(String::new()),
@@ -239,9 +245,8 @@ pub fn new_site() -> impl IntoElement {
         install: signal(true),
         title: signal(String::new()),
         admin_user: signal(DEFAULT_ADMIN_USER.to_owned()),
-        // A fresh one each time the page opens; it is shown only here, and
-        // in the result once the site exists.
-        admin_password: signal(site::generate_admin_password().unwrap_or_default()),
+        admin_password: signal(generated.clone()),
+        generated: signal(generated),
         admin_email: signal(DEFAULT_ADMIN_EMAIL.to_owned()),
         add_hosts: signal(true),
         wp_choice: signal(LATEST.to_owned()),
@@ -588,6 +593,8 @@ fn create_form(
             https: form.https.get_untracked(),
             root_password: password.given.get_untracked(),
             save_password: password.remember.get_untracked(),
+            generated_password: form.admin_password.get_untracked()
+                == form.generated.get_untracked(),
             install,
             add_hosts: form.add_hosts.get_untracked(),
             source,

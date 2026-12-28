@@ -105,7 +105,7 @@ pub enum SupervisorCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum SiteCommand {
-    /// List the sites in the document root
+    /// List the sites wsv made
     List,
     /// Show a site's paths, database, Nginx config and WordPress version
     Info {

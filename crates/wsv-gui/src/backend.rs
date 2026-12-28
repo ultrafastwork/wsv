@@ -54,9 +54,11 @@ impl Action {
 pub struct Done {
     pub message: String,
     pub notes: Vec<String>,
-    /// The notice stays until dismissed: it holds something to keep (a
-    /// generated password).
+    /// The notice stays until dismissed.
     pub keep: bool,
+    /// A password wsv generated, shown (with a copy button) only in the
+    /// notice, which then stays until dismissed.
+    pub password: Option<String>,
 }
 
 impl Done {
@@ -88,6 +90,9 @@ pub struct NewSite {
     pub save_password: bool,
     /// `None`: leave the WordPress installer for the browser.
     pub install: Option<site::InstallOptions>,
+    /// `install`'s admin password is the one the form generated, so the
+    /// result must show it: the form is gone by then.
+    pub generated_password: bool,
     pub add_hosts: bool,
     /// Start from a WordPress folder or backup (then `install` is `None`
     /// and `wp_version` is ignored).
@@ -472,7 +477,7 @@ impl Backend for Core {
         Ok(Done {
             notes: site::root::notes(&change),
             message: change.message,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -503,6 +508,7 @@ impl Backend for Core {
             message: "MySQL root password stored in the Windows Credential Manager.".to_owned(),
             notes,
             keep: change == secrets::ServerChange::NotRunning,
+            ..Done::default()
         })
     }
 
@@ -538,7 +544,7 @@ impl Backend for Core {
         Ok(Done {
             message: report.message,
             notes,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -598,7 +604,7 @@ impl Backend for Core {
                 .unwrap_or_default()
                 .to_owned(),
             notes,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -659,7 +665,7 @@ impl Backend for Core {
         Ok(Done {
             message: report.message,
             notes: report.notes,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -679,7 +685,7 @@ impl Backend for Core {
         Ok(Done {
             message: report.message,
             notes: report.notes,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -693,7 +699,7 @@ impl Backend for Core {
         Ok(Done {
             message: report.message,
             notes: report.notes,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -754,7 +760,7 @@ impl Backend for Core {
         Ok(Done {
             message: format!("{} runs on {what}", report.name),
             notes,
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -805,7 +811,14 @@ impl Backend for Core {
             site::FolderOrigin::Created => "",
             site::FolderOrigin::Existing => " (your folder: kept when the site is deleted)",
         };
-        let mut notes = vec![
+        // The password itself is `Done::password`; its user comes first, as a
+        // toast shows only the first notes.
+        let mut notes: Vec<String> = report
+            .admin_user
+            .iter()
+            .map(|user| format!("WordPress admin: {user}"))
+            .collect();
+        notes.extend([
             format!("Folder: {}{kept}", wsv_core::fsutil::posix(&report.path)),
             format!(
                 "Database: {} (user {}, host {})",
@@ -813,7 +826,7 @@ impl Backend for Core {
             ),
             report.hosts.message.clone(),
             report.nginx.message.clone(),
-        ];
+        ]);
         if let Some(c) = &report.certificate {
             notes.push(format!("HTTPS certificate: {}", wsv_core::fsutil::posix(c)));
         }
@@ -843,21 +856,19 @@ impl Backend for Core {
                 notes.push("wp-config.php was written new from wp-config-sample.php.".to_owned());
             }
         }
-        if let Some(user) = &report.admin_user {
-            notes.push(format!("WordPress admin: {user}"));
-        }
-        if let Some(pw) = &report.admin_password {
-            notes.push(format!(
-                "Generated admin password: {pw} (save it, it isn't shown again)"
-            ));
-        }
         notes.extend(report.install_note.clone());
         notes.push(report.next_step.clone());
         Ok(Done {
             message: format!("Site {} created: {}", report.name, report.url),
             notes: notes.into_iter().filter(|n| !n.is_empty()).collect(),
-            // A password to save, or a CA still to trust: until dismissed.
-            keep: report.admin_password.is_some() || report.ca.as_ref().is_some_and(|c| !c.ok()),
+            // Only for a WordPress that was installed with it.
+            password: report.admin_password.or_else(|| {
+                (report.installed && s.generated_password)
+                    .then(|| s.install.as_ref().map(|i| i.admin_password.clone()))
+                    .flatten()
+            }),
+            // A CA still to trust: until dismissed.
+            keep: report.ca.as_ref().is_some_and(|c| !c.ok()),
         })
     }
 
@@ -887,7 +898,7 @@ impl Backend for Core {
         Ok(Done {
             message: format!("Site {} deleted.", report.name),
             notes: notes.into_iter().filter(|n| !n.is_empty()).collect(),
-            keep: false,
+            ..Done::default()
         })
     }
 
@@ -927,7 +938,7 @@ impl Backend for Core {
         Ok(Done {
             message: format!("HTTPS {state} for {}: {}", report.name, report.url),
             notes,
-            keep: false,
+            ..Done::default()
         })
     }
 }

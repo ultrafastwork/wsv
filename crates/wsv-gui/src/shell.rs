@@ -848,7 +848,7 @@ const TOAST_NOTES: usize = 4;
 fn toast(store: Store, n: Notice) -> impl IntoElement {
     let id = n.id;
     let (tone, glyph) = tone_of(n.tone);
-    let width = if n.hint.is_some() {
+    let width = if n.hint.is_some() || n.password.is_some() {
         size::TOAST_WIDTH_FIX
     } else {
         size::TOAST_WIDTH
@@ -890,6 +890,7 @@ fn toast(store: Store, n: Notice) -> impl IntoElement {
                             .map(|line| muted(line.clone())),
                     )
                     .children((extra > 0).then(|| muted(format!("+{extra} more in Activity"))))
+                    .children(n.password.clone().map(|p| password_well(store, p)))
                     .children(n.hint.clone().map(|h| fix_well(store, h)))
                     .children((!n.remedies.is_empty()).then(|| {
                         view().flex_row().gap(px(6.0)).pt(px(4.0)).children(
@@ -915,7 +916,19 @@ fn toast(store: Store, n: Notice) -> impl IntoElement {
 
 /// An error's `fix:` command, in a mono well with a copy button.
 fn fix_well(store: Store, hint: String) -> impl IntoElement {
-    let copied = hint.clone();
+    copy_well(store, format!("fix: {hint}"), hint, "The command")
+}
+
+/// A generated password, shown only here, with a copy button.
+fn password_well(store: Store, password: String) -> impl IntoElement {
+    view()
+        .gap(px(4.0))
+        .child(muted("Admin password. Save it: it isn't shown again."))
+        .child(copy_well(store, password.clone(), password, "The password").test_id("new-password"))
+}
+
+/// `shown` in a mono well, with a button that copies `copied` (`what`).
+fn copy_well(store: Store, shown: String, copied: String, what: &'static str) -> View {
     view()
         .mt(px(4.0))
         .flex_row()
@@ -928,13 +941,8 @@ fn fix_well(store: Store, hint: String) -> impl IntoElement {
         .bg(colors::WELL)
         .border_1()
         .border_color(colors::BORDER)
-        .child(
-            mono(format!("fix: {hint}"))
-                .flex_1()
-                .min_w(px(0.0))
-                .text_color(colors::TEXT),
-        )
+        .child(mono(shown).flex_1().min_w(px(0.0)).text_color(colors::TEXT))
         .child(icon_btn_sized(icons::COPY, "Copy", 22.0, move |b| {
-            b.on_press(move || store.copy(copied.clone(), "The command"))
+            b.on_press(move || store.copy(copied.clone(), what))
         }))
 }

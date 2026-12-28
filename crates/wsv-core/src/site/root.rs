@@ -1,5 +1,5 @@
-//! The document root: the folder new sites go in, and whose folders are
-//! listed as sites. Changing it writes `DOCUMENT_ROOT` to wsv's `.env` file;
+//! The document root: the folder new sites go in. Its other folders
+//! are the user's own, not sites. Changing it writes `DOCUMENT_ROOT` to wsv's `.env` file;
 //! sites already made keep their folders (each record holds its full path).
 
 use super::place::{BAD_PATH_CHARS, protected};
@@ -44,8 +44,8 @@ pub struct RootChange {
     pub env_file: PathBuf,
     /// Sites in the old document root: they stay there and keep working.
     pub kept: Vec<String>,
-    /// Folders in the old document root without a site record: no longer
-    /// listed as sites.
+    /// Sites from before the records in the old document root: no longer
+    /// listed (their folder is known only from the document root).
     pub unlisted: Vec<String>,
     pub message: String,
 }
@@ -208,7 +208,7 @@ pub fn notes(change: &RootChange) -> Vec<String> {
     }
     if !change.unlisted.is_empty() {
         notes.push(format!(
-            "Folders in {} without a site record are no longer listed: {}.",
+            "Older sites in {} without a site record are no longer listed: {}.",
             fsutil::posix(&change.previous),
             change.unlisted.join(", ")
         ));

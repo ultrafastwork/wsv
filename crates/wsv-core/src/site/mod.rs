@@ -80,13 +80,14 @@ pub fn validate_name(name: &str, for_create: bool) -> Result<()> {
     Ok(())
 }
 
-/// The site name for what the user typed: kept as it is if it is already a
-/// valid one, else made into one ("My Café site" → "my-cafe-site"), so a
-/// free-form name works too (it stays the default title).
+/// The site name for what the user typed: in lower case (it names the
+/// folder and the domain) if it is already a valid one, else made into one
+/// ("My Café site" → "my-cafe-site"), so a free-form name works too (it
+/// stays the default title).
 pub fn slug(input: &str) -> Result<String> {
     let input = input.trim();
     if validate_name(input, true).is_ok() {
-        return Ok(input.to_owned());
+        return Ok(input.to_ascii_lowercase());
     }
     let folded: String = input
         .chars()
@@ -291,8 +292,8 @@ pub struct SiteSummary {
     pub domain: String,
     /// Served over HTTPS.
     pub https: bool,
-    /// Who made its folder; `None` for a folder in the document root that
-    /// has no record (older sites, or ones made by hand).
+    /// Who made its folder; `None` for a site older than the records
+    /// ([`older_site`]).
     pub folder: Option<FolderOrigin>,
     /// The folder exists (a recorded site's may have been removed by hand).
     pub exists: bool,
@@ -320,8 +321,27 @@ fn same_name(a: &str, b: &str) -> bool {
     }
 }
 
-/// The recorded sites, plus every folder in the document root without a
-/// record.
+/// The folder of a site made before wsv kept records: `<document root>/<name>`,
+/// if the Nginx config wsv wrote for that name serves it. Any other folder
+/// there is the user's own, not a site: it is never listed, changed or
+/// deleted.
+pub(crate) fn older_site(cfg: &Config, name: &str) -> Option<PathBuf> {
+    let path = cfg.site_dir(name);
+    if !path.is_dir() {
+        return None;
+    }
+    let config = std::fs::read_to_string(Nginx::new(cfg).site_config_path(name)).ok()?;
+    config
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("root")?.strip_suffix(';'))
+        .filter(|v| v.starts_with(char::is_whitespace))
+        .map(|v| Path::new(v.trim().trim_matches('"')))
+        .any(|root| fsutil::same_or_inside(root, &path) && fsutil::same_or_inside(&path, root))
+        .then_some(path)
+}
+
+/// The sites wsv made: the recorded ones, plus those in the document root
+/// from before the records ([`older_site`]).
 pub fn list(cfg: &Config) -> Result<SiteList> {
     let root = &cfg.document_root;
     let (records, problems) = record::all(cfg);
@@ -348,7 +368,9 @@ pub fn list(cfg: &Config) -> Result<SiteList> {
                     continue;
                 }
                 let name = e.file_name().to_string_lossy().into_owned();
-                let path = cfg.site_dir(&name);
+                let Some(path) = older_site(cfg, &name) else {
+                    continue;
+                };
                 let recorded = sites.iter().any(|s| {
                     same_name(&s.name, &name)
                         || (fsutil::same_or_inside(&s.path, &path)
@@ -390,7 +412,7 @@ pub fn list(cfg: &Config) -> Result<SiteList> {
     })
 }
 
-/// An existing site: from its record, or a folder in the document root.
+/// An existing site: from its record, or one from before the records.
 struct Located {
     name: String,
     path: PathBuf,
@@ -400,9 +422,21 @@ struct Located {
     record: Option<SiteRecord>,
 }
 
+/// A name without a site is returned too while nothing is in its folder (so
+/// `delete` can clean up a leftover database); a folder wsv didn't make a
+/// site in is refused.
 fn locate(cfg: &Config, name: &str) -> Result<Located> {
     validate_name(name, false)?;
-    Ok(match record::load(cfg, name)? {
+    let record = record::load(cfg, name)?;
+    let own = cfg.site_dir(name);
+    if record.is_none() && own.exists() && older_site(cfg, name).is_none() {
+        return Err(Error::new(format!(
+            "{} is not a site wsv made, so wsv leaves it alone.",
+            fsutil::posix(&own)
+        ))
+        .hint("See the sites with: wsv site list"));
+    }
+    Ok(match record {
         Some(r) => Located {
             name: r.name.clone(),
             path: r.path.clone(),
@@ -413,7 +447,7 @@ fn locate(cfg: &Config, name: &str) -> Result<Located> {
         },
         None => Located {
             name: name.to_owned(),
-            path: cfg.site_dir(name),
+            path: own,
             domain: default_domain(name),
             https: false,
             php: None,
@@ -2136,7 +2170,8 @@ mod tests {
     fn slugs() {
         let s = |i: &str| slug(i).map_err(|e| e.message);
         assert_eq!(s("blog").unwrap(), "blog");
-        assert_eq!(s("My_Blog-2").unwrap(), "My_Blog-2");
+        assert_eq!(s("My_Blog-2").unwrap(), "my_blog-2");
+        assert_eq!(s("WP").unwrap(), "wp");
         assert_eq!(s("  blog  ").unwrap(), "blog");
         assert_eq!(s("My site").unwrap(), "my-site");
         assert_eq!(s("My Café   Site!").unwrap(), "my-cafe-site");
@@ -2213,8 +2248,16 @@ mod tests {
             "WSV_DATA_DIR" => Some(data.to_string_lossy().into_owned()),
             // No PHP installed: not the machine's real one.
             "PHP_PATH" => Some(base.join("php").to_string_lossy().into_owned()),
+            "NGINX_CONFIG_PATH" => Some(base.join("nginx").to_string_lossy().into_owned()),
             _ => None,
         });
+        // The Nginx config of a site from before the records.
+        let serve = |name: &str, folder: &Path| {
+            let file = PathBuf::from(Nginx::new(&cfg).site_config_path(name));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let root = fsutil::posix(folder);
+            std::fs::write(file, format!("server {{\n\troot \"{root}\";\n}}\n")).unwrap();
+        };
         assert!(!list(&cfg).unwrap().document_root_exists);
         std::fs::create_dir_all(root.join("b-wp")).unwrap();
         std::fs::create_dir_all(root.join("a-php")).unwrap();
@@ -2222,6 +2265,28 @@ mod tests {
         std::fs::write(root.join("b-wp").join("wp-config.php"), "").unwrap();
         std::fs::write(root.join("a-php").join("index.php"), "").unwrap();
         std::fs::write(root.join("file.txt"), "").unwrap();
+        for name in ["a-php", "b-wp", "c-static"] {
+            serve(name, &root.join(name));
+        }
+        // The user's own folders: no config, or one that serves another folder.
+        std::fs::create_dir_all(root.join("mine")).unwrap();
+        std::fs::write(root.join("mine").join("index.php"), "").unwrap();
+        std::fs::create_dir_all(root.join("moved")).unwrap();
+        serve("moved", &base.join("old-root").join("moved"));
+        for name in ["mine", "moved"] {
+            for err in [
+                info(&cfg, name).unwrap_err(),
+                delete_plan(&cfg, name).unwrap_err(),
+                https_plan(&cfg, name).unwrap_err(),
+                php_plan(&cfg, name).unwrap_err(),
+            ] {
+                assert!(
+                    err.message.contains("not a site wsv made"),
+                    "{}",
+                    err.message
+                );
+            }
+        }
         let l = list(&cfg).unwrap();
         let got: Vec<_> = l.sites.iter().map(|s| (s.name.as_str(), s.kind)).collect();
         assert_eq!(

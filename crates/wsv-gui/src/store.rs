@@ -106,6 +106,8 @@ pub struct Notice {
     pub notes: Vec<String>,
     /// How to fix it, for errors.
     pub hint: Option<String>,
+    /// A generated password to save ([`Done::password`]).
+    pub password: Option<String>,
     /// Up to two things to do about it.
     pub remedies: Vec<Remedy>,
 }
@@ -627,19 +629,26 @@ impl Store {
                     Ok(Ok(done)) => {
                         let mut notes = done.notes;
                         notes.extend(warnings);
-                        let id =
-                            self.push_notice(Tone::Success, done.message, notes, None, Vec::new());
-                        if !done.keep {
+                        let keep = done.keep || done.password.is_some();
+                        let id = self.push_notice(
+                            Tone::Success,
+                            done.message,
+                            notes,
+                            None,
+                            done.password,
+                            Vec::new(),
+                        );
+                        if !keep {
                             self.dismiss_later(id);
                         }
                         then();
                     }
                     Ok(Err(e)) => {
-                        self.push_notice(Tone::Error, e.message, warnings, e.hint, remedies);
+                        self.push_notice(Tone::Error, e.message, warnings, e.hint, None, remedies);
                     }
                     Err(e) => {
                         let message = format!("The job failed: {e}");
-                        self.push_notice(Tone::Error, message, warnings, None, remedies);
+                        self.push_notice(Tone::Error, message, warnings, None, None, remedies);
                     }
                 }
                 self.changes.update(|n| *n += 1);
@@ -732,7 +741,7 @@ impl Store {
                 Ok(Done {
                     message: format!("{} all services: done.", action.label()),
                     notes: lines,
-                    keep: false,
+                    ..Done::default()
                 })
             } else {
                 Err(Error::new(format!(
@@ -764,14 +773,14 @@ impl Store {
             Ok(Done {
                 message: "The stack is installed.".into(),
                 notes: done,
-                keep: false,
+                ..Done::default()
             })
         });
     }
 
     /// Show a toast; a success goes away by itself after a while.
     pub fn notify(self, tone: Tone, message: String, notes: Vec<String>, hint: Option<String>) {
-        let id = self.push_notice(tone, message, notes, hint, Vec::new());
+        let id = self.push_notice(tone, message, notes, hint, None, Vec::new());
         if tone == Tone::Success {
             self.dismiss_later(id);
         }
@@ -789,6 +798,7 @@ impl Store {
         message: String,
         notes: Vec<String>,
         hint: Option<String>,
+        password: Option<String>,
         remedies: Vec<Remedy>,
     ) -> u64 {
         let id = self.next_notice.with(|n| {
@@ -802,6 +812,7 @@ impl Store {
                 message,
                 notes,
                 hint,
+                password,
                 remedies,
             });
             let excess = list.len().saturating_sub(TOASTS_SHOWN);

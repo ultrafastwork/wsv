@@ -1,7 +1,8 @@
 //! What wsv remembers about each site it created: one JSON file per site in
-//! `WSV_DATA_DIR/sites/<name>.json`. A folder in the document root without
-//! a record is still a site (older sites, or ones made by hand); its folder
-//! and domain follow from its name.
+//! `WSV_DATA_DIR/sites/<name>.json`. It is what makes a folder a site:
+//! other folders in the document root are the user's own. Only a site from
+//! before the records has none; its Nginx config shows it is one
+//! (`older_site`), and its folder and domain follow from its name.
 
 use crate::config::Config;
 use crate::error::{Context, Error, Result};
