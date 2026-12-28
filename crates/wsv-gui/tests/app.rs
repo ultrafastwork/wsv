@@ -1271,8 +1271,8 @@ fn settings_fold_the_recent_activity() {
         .unwrap();
 }
 
-/// A group's name stands beside its card on a wide window and above it on a
-/// narrower one. At every width the cards line up and hold their rows.
+/// A group's name is in its card. At every width the cards line up and hold
+/// their rows.
 #[test]
 fn settings_fit_every_width() {
     let fake = Arc::new(Fake::default());
@@ -1282,29 +1282,22 @@ fn settings_fit_every_width() {
     app.wait_for("id:reset-document-root").unwrap();
     app.wait_for("text:2036-11-30 09:15 UTC").unwrap();
     app.wait_for("text:Data folder").unwrap();
-    for (width, beside) in [
-        (1920.0, true),
-        (1400.0, true),
-        (1000.0, false),
-        (700.0, false),
-    ] {
+    for width in [1920.0, 1400.0, 1000.0, 700.0] {
         app.set_viewport(Size::new(Points(width), Points(900.0)))
             .unwrap();
         app.settle();
         let at = |id: &str| app.screen().layout(id).unwrap().unwrap().bounds;
-        let (name, rows) = (at("text:Supervisor"), at("id:supervisor"));
+        let (name, rows) = (at("text:Supervisor (wsvd)"), at("id:supervisor"));
         let card = at("id:settings-supervisor");
         for id in ["general", "https", "files"] {
             let other = at(&format!("id:settings-{id}"));
             assert_eq!(other.origin.x, card.origin.x, "{id} at {width}");
             assert_eq!(other.size.width, card.size.width, "{id} at {width}");
         }
-        if beside {
-            assert!(card.origin.x.0 >= name.origin.x.0 + 240.0, "{width}");
-        } else {
-            assert_eq!(card.origin.x, name.origin.x, "{width}");
-            assert!(card.origin.y > name.origin.y, "{width}");
-        }
+        assert_eq!(name.origin.x, rows.origin.x, "{width}");
+        assert!(name.origin.x > card.origin.x, "{width}");
+        assert!(name.origin.y > card.origin.y, "{width}");
+        assert!(name.origin.y < rows.origin.y, "{width}");
         let end = |b: nsh_engine::Bounds<Points>| b.origin.x.0 + b.size.width.0;
         for id in [
             "check-update",

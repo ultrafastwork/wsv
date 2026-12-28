@@ -1,7 +1,7 @@
 //! How wsv itself runs here: its updates and the document root, the
 //! supervisor (wsvd), its options and what it did lately, the local CA of
 //! HTTPS sites, and where wsv keeps its files. One card per group, all as wide,
-//! with the group's name at its left.
+//! one under another, with the group's name in its head.
 //! Options are saved as they change. A service's own settings (MySQL's root
 //! password, its config files) are on its page.
 
@@ -11,8 +11,8 @@ use crate::shell::{self, header, page};
 use crate::store::{Store, Tone, UpdateState, store};
 use crate::ui::theme::{self as colors, size};
 use crate::ui::{
-    Variant, bubble, ibtn_sm, icons, mono, muted, panel, setting, setting_caption, setting_item,
-    status_pill, toggle, warning,
+    Variant, bubble, card_head, ibtn_sm, icons, mono, panel, setting, setting_caption,
+    setting_item, status_pill, toggle, warning,
 };
 use nsh_core::EllipsizeMode;
 use nsh_core::file_dialog::OpenDialog;
@@ -45,82 +45,37 @@ pub fn settings() -> impl IntoElement {
             view(),
         ),
         shell::body(
-            size::DETAIL_MAX,
+            size::SETTINGS_MAX,
             view()
                 .gap(px(size::COL_GAP))
-                .child(muted(
-                    "How wsv itself runs on this computer; each service's own settings are on its page. Changes are saved at once.",
-                ))
                 .child(group(
+                    "general",
                     "General",
-                    "wsv's own version, and where new sites go.",
+                    view(),
                     view()
                         .child(updates_item(store))
                         .child(document_root_item(store)),
                 ))
-                .child(group(
-                    "Supervisor",
-                    "wsvd keeps the services you start running.",
-                    supervisor_items(store),
-                ))
-                .child(group(
-                    "HTTPS",
-                    "Certificates for the local HTTPS sites.",
-                    ca_item(store),
-                ))
-                .child(group(
-                    "Files",
-                    "Where wsv keeps its data.",
-                    locations_items(store),
-                )),
+                .child(supervisor_group(store))
+                .child(ca_group(store))
+                .child(group("files", "Files", view(), locations_items(store))),
         ),
     )
 }
 
-/// A group of settings: its name and what it is about at the left, `rows` in
-/// a card at the right (under it on a window narrower than 1200 points). All
-/// cards are as wide, one under another, so their heights may differ.
-fn group(name: &'static str, about: &'static str, rows: impl IntoElement) -> View {
-    view()
-        .grid()
-        .grid_template_columns(move || {
-            SharedString::from(if shell::wide() {
-                size::SETTINGS_COLUMNS
-            } else {
-                "minmax(0, 1fr)"
-            })
-        })
-        .items_start()
-        .gap(move || px(if shell::wide() { size::COL_GAP } else { 10.0 }))
+/// A group of settings: a card like the other screens', its name (and
+/// `controls` about all of it) in the head, `rows` under it.
+fn group(id: &str, name: &'static str, controls: impl IntoElement, rows: impl IntoElement) -> View {
+    panel()
+        .test_id(&format!("settings-{id}"))
+        .child(card_head(name, controls))
         .child(
             view()
-                // Level with the first row's title beside it.
-                .pt(move || {
-                    px(if shell::wide() {
-                        size::SETTINGS_CARD_PAD.0 + size::SETTING_PAD
-                    } else {
-                        0.0
-                    })
-                })
-                .gap_1()
-                .child(
-                    text(name)
-                        .text_size(px(size::CARD_TITLE))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors::TEXT),
-                )
-                .child(setting_caption(about)),
-        )
-        .child(
-            panel()
-                .test_id(&format!("settings-{}", name.to_lowercase()))
-                .min_w(px(0.0))
-                .py(px(size::SETTINGS_CARD_PAD.0))
-                .px(px(size::SETTINGS_CARD_PAD.1))
+                .py(px(size::SETTINGS_ROWS_PAD.0))
+                .px(px(size::SETTINGS_ROWS_PAD.1))
                 .child(rows),
         )
 }
-
 /// The buttons (and state) at a row's end.
 fn actions() -> View {
     view().flex_row().flex_wrap().items_center().gap_2()
@@ -213,7 +168,7 @@ fn updates_item(store: Store) -> impl IntoElement {
 }
 
 /// The supervisor: its state, its options, what it did lately.
-fn supervisor_items(store: Store) -> View {
+fn supervisor_group(store: Store) -> View {
     let sup = computed(move || store.supervisor.with(|s| s.as_ref().map(Sup::from)));
     let running = move || sup.with(Option::is_some);
     let warnings = move || {
@@ -284,11 +239,11 @@ fn supervisor_items(store: Store) -> View {
                 .on_press(move || store.supervisor_job(Action::Stop))
         }));
 
-    view()
+    let rows = view()
         .child(
             setting_item()
                 .test_id("supervisor")
-                .child(setting("wsvd", about, controls))
+                .child(about)
                 .child(when(
                     move || !warnings().is_empty(),
                     move || {
@@ -319,7 +274,8 @@ fn supervisor_items(store: Store) -> View {
             "Right away, then with growing pauses; it gives up after 5 restarts in 10 minutes. Off: it only notices and logs it.",
             |s| &mut s.supervisor.restart_crashed,
         ))
-        .child(activity_item(store, sup))
+        .child(activity_item(store, sup));
+    group("supervisor", "Supervisor (wsvd)", controls, rows)
 }
 
 /// A switch for one of the saved settings (`of` picks it), saved when
@@ -423,7 +379,7 @@ fn detail_row(label: Text, value: Text) -> View {
 }
 
 /// The local certificate authority of HTTPS sites (`wsv config ca`).
-fn ca_item(store: Store) -> View {
+fn ca_group(store: Store) -> View {
     let ca = signal(None::<Result<Ca, String>>);
     effect(move || {
         store.changes.get();
@@ -495,9 +451,9 @@ fn ca_item(store: Store) -> View {
                 })
         }));
 
-    setting_item()
+    let row = setting_item()
         .test_id("ca")
-        .child(setting("Local certificate authority", about, controls))
+        .child(setting("Local certificate authority", about, view()))
         .child(when(exists, move || {
             dynamic(move || {
                 let Some(c) = shown() else {
@@ -518,7 +474,8 @@ fn ca_item(store: Store) -> View {
                     .child(setting_caption(wsv_core::platform::BROWSER_TRUST_NOTE))
                     .into_element()
             })
-        }))
+        }));
+    group("https", "HTTPS", controls, row)
 }
 
 /// wsv's own folders and files: a line each, the whole path in a tooltip.
