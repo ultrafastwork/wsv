@@ -50,6 +50,7 @@ pub fn site(name: String) -> impl IntoElement {
 
     let body = view()
         .gap(px(size::COL_GAP))
+        .child(login_card(store, name.clone()))
         .child(when(
             move || store.needs_password(),
             move || password_card(store),
@@ -70,6 +71,76 @@ pub fn site(name: String) -> impl IntoElement {
         ),
         shell::body(size::DETAIL_MAX, body),
     )
+}
+
+/// The admin login of a site just made with a generated password: here until
+/// the user has saved it, as wsv doesn't store it.
+fn login_card(store: Store, name: String) -> impl IntoElement {
+    let login = {
+        let name = name.clone();
+        computed(move || {
+            store
+                .logins
+                .with(|l| l.iter().find(|(n, _)| *n == name).map(|(_, l)| l.clone()))
+        })
+    };
+    let field = move |label: &'static str, value: String, what: &'static str, id: &str| {
+        view()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(muted(label))
+            .child(shell::copy_well(store, value.clone(), value, what).test_id(id))
+    };
+    dynamic(move || {
+        let Some(l) = login.get() else {
+            return view().into_element();
+        };
+        let name = name.clone();
+        panel()
+            .test_id("new-login")
+            .border_color(colors::ACCENT_LINE)
+            .p(px(16.0))
+            .gap(px(12.0))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(
+                                text("Save the WordPress admin password")
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(colors::TEXT),
+                            )
+                            .child(muted(
+                                "wsv doesn't store it: it's gone once you confirm or quit wsv.",
+                            )),
+                    )
+                    .child(
+                        btn("I've saved it", Variant::Secondary)
+                            .test_id("login-saved")
+                            .on_press(move || store.forget_login(&name)),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(12.0))
+                    .child(field("Username", l.user, "The username", "new-user"))
+                    .child(field(
+                        "Password",
+                        l.password,
+                        "The password",
+                        "new-password",
+                    )),
+            )
+            .into_element()
+    })
 }
 
 fn header_left(store: Store, name: String, site: Memo<Option<Site>>) -> View {
@@ -605,13 +676,17 @@ fn confirmation(
                         .on_press(move || {
                             let name = name.clone();
                             let pw = password.given();
+                            let deleted = name.clone();
                             let hosts = remove_hosts.get_untracked();
                             deleting.set(false);
                             store.run_job_then(
                                 Subject::Site(name.clone()),
                                 format!("Delete site {name}"),
                                 move |b, r| b.delete_site(&name, pw.as_deref(), hosts, r),
-                                move || store.open(Page::Overview),
+                                move || {
+                                    store.forget_login(&deleted);
+                                    store.open(Page::Overview);
+                                },
                             );
                         }),
                 )

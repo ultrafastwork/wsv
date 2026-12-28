@@ -4,7 +4,7 @@
 //! recent activity. Views read the signals and call the methods; nothing
 //! else writes them.
 
-use crate::backend::{Action, Backend, Done, JobReporter};
+use crate::backend::{Action, Backend, Done, JobReporter, NewLogin};
 use crate::model::{self, Site, Svc};
 use crate::update::{Found, Offer};
 use nsh_core::prelude::*;
@@ -108,8 +108,6 @@ pub struct Notice {
     pub notes: Vec<String>,
     /// How to fix it, for errors.
     pub hint: Option<String>,
-    /// A generated password to save ([`Done::password`]).
-    pub password: Option<String>,
     /// Up to two things to do about it.
     pub remedies: Vec<Remedy>,
 }
@@ -193,6 +191,9 @@ pub struct Store {
     pub job: Signal<Option<JobView>>,
     /// The toasts.
     pub notices: Signal<Vec<Notice>>,
+    /// New sites' generated logins the user hasn't confirmed saving, by site
+    /// name. In memory only.
+    pub logins: Signal<Vec<(String, NewLogin)>>,
     /// The results of jobs, newest last.
     pub activity: Signal<Vec<Activity>>,
     /// Bumped when a job ends, so screens showing what it changed reload.
@@ -232,6 +233,7 @@ impl Store {
             remember_password: signal(true),
             job: signal(None),
             notices: signal(Vec::new()),
+            logins: signal(Vec::new()),
             activity: signal(Vec::new()),
             changes: signal(0),
             supervisor: signal(None),
@@ -350,9 +352,11 @@ impl Store {
                 if untracked(|| self.sites.get()) != next {
                     self.sites.set(next);
                 }
-                // A site that went away: back to the Overview.
+                // A site that went away: back to the Overview (unless its page
+                // still shows a login to save, and the list only failed).
                 if let Page::Site(name) = untracked(|| self.page.get())
                     && untracked(|| self.site(&name)).is_none()
+                    && !untracked(|| self.logins.with(|l| l.iter().any(|(n, _)| *n == name)))
                 {
                     self.page.set(Page::Overview);
                 }
@@ -598,6 +602,12 @@ impl Store {
             fraction: None,
             subject,
         }));
+        let site = untracked(|| {
+            self.job.with(|j| match j.as_ref().map(|j| &j.subject) {
+                Some(Subject::Site(name)) => Some(name.clone()),
+                _ => None,
+            })
+        });
         let reporter = JobReporter::default();
         let shown = reporter.clone();
         let ticker = self.in_root(|| {
@@ -631,26 +641,23 @@ impl Store {
                     Ok(Ok(done)) => {
                         let mut notes = done.notes;
                         notes.extend(warnings);
-                        let keep = done.keep || done.password.is_some();
-                        let id = self.push_notice(
-                            Tone::Success,
-                            done.message,
-                            notes,
-                            None,
-                            done.password,
-                            Vec::new(),
-                        );
-                        if !keep {
+                        if let (Some(name), Some(login)) = (site, done.login) {
+                            self.forget_login(&name);
+                            self.logins.update(|l| l.push((name, login)));
+                        }
+                        let id =
+                            self.push_notice(Tone::Success, done.message, notes, None, Vec::new());
+                        if !done.keep {
                             self.dismiss_later(id);
                         }
                         then();
                     }
                     Ok(Err(e)) => {
-                        self.push_notice(Tone::Error, e.message, warnings, e.hint, None, remedies);
+                        self.push_notice(Tone::Error, e.message, warnings, e.hint, remedies);
                     }
                     Err(e) => {
                         let message = format!("The job failed: {e}");
-                        self.push_notice(Tone::Error, message, warnings, None, None, remedies);
+                        self.push_notice(Tone::Error, message, warnings, None, remedies);
                     }
                 }
                 self.changes.update(|n| *n += 1);
@@ -782,7 +789,7 @@ impl Store {
 
     /// Show a toast; a success goes away by itself after a while.
     pub fn notify(self, tone: Tone, message: String, notes: Vec<String>, hint: Option<String>) {
-        let id = self.push_notice(tone, message, notes, hint, None, Vec::new());
+        let id = self.push_notice(tone, message, notes, hint, Vec::new());
         if tone == Tone::Success {
             self.dismiss_later(id);
         }
@@ -800,7 +807,6 @@ impl Store {
         message: String,
         notes: Vec<String>,
         hint: Option<String>,
-        password: Option<String>,
         remedies: Vec<Remedy>,
     ) -> u64 {
         let id = self.next_notice.with(|n| {
@@ -814,7 +820,6 @@ impl Store {
                 message,
                 notes,
                 hint,
-                password,
                 remedies,
             });
             let excess = list.len().saturating_sub(TOASTS_SHOWN);
@@ -904,6 +909,11 @@ impl Store {
     pub fn copy(self, text: String, what: &str) {
         drop(set_clipboard_text(text));
         self.notify(Tone::Success, format!("{what} copied."), Vec::new(), None);
+    }
+
+    /// `site`'s generated login was saved (or the site is gone).
+    pub fn forget_login(self, site: &str) {
+        self.logins.update(|l| l.retain(|(name, _)| name != site));
     }
 
     pub fn dismiss(self, id: u64) {

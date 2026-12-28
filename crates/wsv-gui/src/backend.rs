@@ -56,9 +56,16 @@ pub struct Done {
     pub notes: Vec<String>,
     /// The notice stays until dismissed.
     pub keep: bool,
-    /// A password wsv generated, shown (with a copy button) only in the
-    /// notice, which then stays until dismissed.
-    pub password: Option<String>,
+    /// A new site's admin login with a password wsv generated: its page
+    /// shows it until the user has saved it.
+    pub login: Option<NewLogin>,
+}
+
+/// A WordPress admin whose password wsv generated and doesn't store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLogin {
+    pub user: String,
+    pub password: String,
 }
 
 impl Done {
@@ -811,8 +818,7 @@ impl Backend for Core {
             site::FolderOrigin::Created => "",
             site::FolderOrigin::Existing => " (your folder: kept when the site is deleted)",
         };
-        // The password itself is `Done::password`; its user comes first, as a
-        // toast shows only the first notes.
+        // A generated password is in `Done::login`.
         let mut notes: Vec<String> = report
             .admin_user
             .iter()
@@ -862,11 +868,17 @@ impl Backend for Core {
             message: format!("Site {} created: {}", report.name, report.url),
             notes: notes.into_iter().filter(|n| !n.is_empty()).collect(),
             // Only for a WordPress that was installed with it.
-            password: report.admin_password.or_else(|| {
-                (report.installed && s.generated_password)
-                    .then(|| s.install.as_ref().map(|i| i.admin_password.clone()))
-                    .flatten()
-            }),
+            login: report
+                .admin_password
+                .or_else(|| {
+                    (report.installed && s.generated_password)
+                        .then(|| s.install.as_ref().map(|i| i.admin_password.clone()))
+                        .flatten()
+                })
+                .map(|password| NewLogin {
+                    user: report.admin_user.clone().unwrap_or_default(),
+                    password,
+                }),
             // A CA still to trust: until dismissed.
             keep: report.ca.as_ref().is_some_and(|c| !c.ok()),
         })

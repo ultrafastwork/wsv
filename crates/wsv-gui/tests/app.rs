@@ -22,7 +22,8 @@ use wsv_core::upstream::Freshness;
 use wsv_core::versions::{ActiveState, StackVersions, VersionEntry};
 use wsv_core::{Error, ServiceKind};
 use wsv_gui::backend::{
-    Action, Backend, CaStatus, Done, Feed, NewSite, PasswordState, SiteCheck, SourceInfo, StartFrom,
+    Action, Backend, CaStatus, Done, Feed, NewLogin, NewSite, PasswordState, SiteCheck, SourceInfo,
+    StartFrom,
 };
 use wsv_gui::update::{Found, Offer};
 use wsv_gui::{App, AppProps};
@@ -46,6 +47,10 @@ struct Fake {
     settings: Mutex<Settings>,
     /// Updates the test pushes, taken by the first subscription.
     feed: Mutex<Option<mpsc::Receiver<Update>>>,
+    /// The sites created, listed after blog and shop...
+    made: Mutex<Vec<String>>,
+    /// ...unless reading the list fails once there are some.
+    unlisted: bool,
     /// This copy can't update itself (not a release install).
     fixed: bool,
     /// The document root chosen (`None`: the default).
@@ -417,35 +422,50 @@ impl Backend for Fake {
     }
 
     fn sites(&self) -> Result<(String, Vec<SiteSummary>), Error> {
-        Ok((
-            "C:/www".into(),
-            vec![
-                SiteSummary {
-                    name: "blog".into(),
-                    kind: SiteKind::WordPress,
-                    path: PathBuf::from("C:/www/blog"),
-                    url: "http://blog.local".into(),
-                    domain: "blog.local".into(),
-                    https: false,
-                    folder: None,
-                    exists: true,
-                    php: None,
-                    php_version: Some("8.6.0".into()),
-                },
-                SiteSummary {
-                    name: "shop".into(),
-                    kind: SiteKind::WordPress,
-                    path: PathBuf::from("D:/Projects/shop"),
-                    url: "https://shop.test".into(),
-                    domain: "shop.test".into(),
-                    https: true,
-                    folder: Some(FolderOrigin::Existing),
-                    exists: true,
-                    php: Minor::parse("8.3"),
-                    php_version: Some("8.3.37".into()),
-                },
-            ],
-        ))
+        let made = self.made.lock().unwrap().clone();
+        if self.unlisted && !made.is_empty() {
+            return Err(Error::new("The sites can't be read."));
+        }
+        let made = made.into_iter().map(|name| SiteSummary {
+            kind: SiteKind::WordPress,
+            path: PathBuf::from(format!("C:/www/{name}")),
+            url: format!("http://{name}.local"),
+            domain: format!("{name}.local"),
+            https: false,
+            folder: None,
+            exists: true,
+            php: None,
+            php_version: Some("8.6.0".into()),
+            name,
+        });
+        let mut list = vec![
+            SiteSummary {
+                name: "blog".into(),
+                kind: SiteKind::WordPress,
+                path: PathBuf::from("C:/www/blog"),
+                url: "http://blog.local".into(),
+                domain: "blog.local".into(),
+                https: false,
+                folder: None,
+                exists: true,
+                php: None,
+                php_version: Some("8.6.0".into()),
+            },
+            SiteSummary {
+                name: "shop".into(),
+                kind: SiteKind::WordPress,
+                path: PathBuf::from("D:/Projects/shop"),
+                url: "https://shop.test".into(),
+                domain: "shop.test".into(),
+                https: true,
+                folder: Some(FolderOrigin::Existing),
+                exists: true,
+                php: Minor::parse("8.3"),
+                php_version: Some("8.3.37".into()),
+            },
+        ];
+        list.extend(made);
+        Ok(("C:/www".into(), list))
     }
 
     fn has_root_password(&self) -> bool {
@@ -642,10 +662,12 @@ impl Backend for Fake {
             install.map(|i| i.title.as_str()),
             install.map_or(0, |i| i.admin_password.chars().count()),
         ));
+        self.made.lock().unwrap().push(s.name.clone());
         Ok(Done {
-            password: install
-                .filter(|_| s.generated_password)
-                .map(|i| format!("generated:{}", i.admin_password.chars().count())),
+            login: install.filter(|_| s.generated_password).map(|i| NewLogin {
+                user: i.admin_user.clone(),
+                password: format!("generated:{}", i.admin_password.chars().count()),
+            }),
             ..Done::new(format!("Site {} created.", s.name))
         })
     }
@@ -660,6 +682,7 @@ impl Backend for Fake {
         self.call(format!(
             "delete {name} hosts={remove_hosts} password={root_password:?}"
         ));
+        self.made.lock().unwrap().retain(|n| n != name);
         Ok(Done::new(format!("Site {name} deleted.")))
     }
 
@@ -1281,11 +1304,68 @@ fn create_a_site_with_a_password_for_the_session() {
         r#"create store install=true hosts=true password=Some("s3cret") wp=latest access=all title=Some("store") admin_password=20"#,
     );
     app.wait_for("text:Site store created.").unwrap();
-    // The form is gone: the result shows the password it generated.
+    // The form is gone: the site's page shows the password it generated.
     app.wait_for("id:new-password").unwrap();
     app.wait_for("text:generated:20").unwrap();
 }
 
+/// Create "store" with the password the form generated.
+fn create_store(unlisted: bool) -> Headless {
+    let mut app = start(Arc::new(Fake {
+        has_password: true,
+        unlisted,
+        ..Fake::default()
+    }));
+    app.press("id:side-new-site").unwrap();
+    app.type_text("id:site-name", "store").unwrap();
+    app.press("id:create-site").unwrap();
+    app.wait_for("id:new-user").unwrap();
+    app.wait_for("text:generated:20").unwrap();
+    app
+}
+
+#[test]
+fn a_generated_login_stays_on_the_site_page_until_saved() {
+    let mut app = create_store(false);
+    // More results than toasts fit, another page, and the toasts' end.
+    for _ in 0..4 {
+        app.press("id:copy-password").unwrap();
+    }
+    app.press("id:side-site-blog").unwrap();
+    app.wait_for_gone("id:new-login", WAIT).unwrap();
+    app.wait_for_gone("text:The password copied.", Duration::from_secs(8))
+        .unwrap();
+    app.press("id:side-site-store").unwrap();
+    app.wait_for("text:generated:20").unwrap();
+    app.press("id:login-saved").unwrap();
+    app.wait_for_gone("id:new-login", WAIT).unwrap();
+}
+
+#[test]
+fn a_generated_login_shows_even_if_the_sites_cannot_be_read() {
+    let mut app = create_store(true);
+    app.wait_for_gone("id:side-site-blog", WAIT).unwrap();
+    app.wait_for("text:generated:20").unwrap();
+}
+
+#[test]
+fn deleting_a_site_forgets_its_generated_login() {
+    let mut app = create_store(false);
+    app.wait_for("id:delete-store").unwrap();
+    app.press("id:delete-store").unwrap();
+    app.press("id:confirm-delete-store").unwrap();
+    app.wait_for_gone("id:side-site-store", WAIT).unwrap();
+    // The same name again, with a password of the user's own.
+    app.press("id:side-new-site").unwrap();
+    app.type_text("id:site-name", "store").unwrap();
+    app.clear("id:admin-password").unwrap();
+    app.type_text("id:admin-password", "my own").unwrap();
+    app.press("id:create-site").unwrap();
+    app.wait_for("id:side-site-store").unwrap();
+    app.wait_for("id:delete-store").unwrap();
+    app.wait_for_gone("id:new-login", Duration::from_millis(1))
+        .unwrap();
+}
 #[test]
 fn a_typed_admin_password_is_not_shown_again_and_names_are_lower_case() {
     let fake = Arc::new(Fake {
