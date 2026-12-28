@@ -13,7 +13,7 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 - **Update button** (after v0.3.3): the sidebar's text link became a button above Logs and Settings (`shell::update_button`). One press installs and restarts (`Subject::Wsv` marks the job), with the progress on it; on the rail its glyph and a dot stay. A copy that can't replace itself opens Settings. Outlined, not filled: the filled violet is the page's primary action. The release notes stay in Settings.
 
-- **Settings layout** (after 0.3.5, not released): one card (`ui::panel`) per group, all as wide, one under another, with the group's name at its left (above it under 1200 points): `pages/settings.rs::group`, `ui::setting`, `ui::setting_item`. A version without cards was dropped because it didn't match the other screens; no lines between rows, the user found them too many. The options are switches, wsvd shows only the buttons that apply, Recent activity folds, paths are cut in the middle with a tooltip. Checked headless only (layout at 1920, 1400, 1000 and 700 wide); not yet looked at in a real window.
+- **Settings layout** (goes into 0.3.5, not released): one card (`ui::panel`) per group, all as wide, one under another, with the group's name at its left (above it under 1200 points): `pages/settings.rs::group`, `ui::setting`, `ui::setting_item`. A version without cards was dropped because it didn't match the other screens; no lines between rows, the user found them too many. The options are switches, wsvd shows only the buttons that apply, Recent activity folds, paths are cut in the middle with a tooltip. Checked headless, then in a real window (sandbox) at 1920, 1150 and 800 wide, wsvd stopped and running, with a long path (`.agents/screenshots/settings-*.png`, local). Not seen: the path's tooltip. Its fold arrow then got the direction of the new-site form's (tests only since).
 
 ### Verified
 
@@ -28,7 +28,7 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 ### Still to do
 
-- Release 0.3.5 with the password card; ask first.
+- Release 0.3.5 (the version is bumped, nothing is published) with the password card and the Settings layout; ask first.
 - Not tried: a real update through the new button (the first is from 0.3.4 to whatever comes next).
 - Not in the catalog: the MySQL 9.7 LTS line.
 - Optional: the tray's site list (ask first); download updates in the background; "Skip this version"; `wsv self-update` for CLI-only users; an uninstaller.

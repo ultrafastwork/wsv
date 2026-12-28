@@ -356,13 +356,17 @@ fn activity_item(store: Store, sup: Memo<Option<Sup>>) -> View {
     let listed = move || count().is_some_and(|n| n > 0);
     let controls = actions()
         .child(when(listed, move || {
-            ibtn_sm(
-                icons::CHEVRON_DOWN,
-                move || if open.get() { "Hide" } else { "Show" },
-                Variant::Ghost,
-            )
-            .test_id("toggle-activity")
-            .on_press(move || open.set(!untracked(|| open.get())))
+            dynamic(move || {
+                let (glyph, label) = if open.get() {
+                    (icons::CHEVRON_DOWN, "Hide")
+                } else {
+                    (icons::CHEVRON_RIGHT, "Show")
+                };
+                ibtn_sm(glyph, label, Variant::Ghost)
+                    .test_id("toggle-activity")
+                    .on_press(move || open.set(!untracked(|| open.get())))
+                    .into_element()
+            })
         }))
         .child(
             ibtn_sm(icons::DOCUMENT, "Open log", Variant::Secondary)
