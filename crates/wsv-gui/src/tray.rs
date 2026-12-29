@@ -1,12 +1,12 @@
 //! The notification-area icon: a dot colored by the stack's state (green all
 //! running, amber some, grey none), a tooltip naming each service's state,
-//! and a menu that toggles each service, starts or stops them all, opens
-//! the window or quits. A newer wsv adds a menu entry and a tooltip line,
+//! and a menu that toggles each service, starts or stops them all, opens a
+//! site in the browser, opens the window or quits. A newer wsv adds a menu entry and a tooltip line,
 //! and a Windows notification while the window is closed.
 
 use crate::MainWindow;
 use crate::backend::Action;
-use crate::model::{Overall, overall, tray_tooltip};
+use crate::model::{Overall, overall, tray_sites, tray_tooltip};
 use crate::store::{Page, Store};
 use crate::ui::theme::{TRAY_NONE, TRAY_OK, TRAY_SOME};
 use nsh_core::element::ImageSrc;
@@ -35,6 +35,7 @@ pub(crate) fn install(store: Store, main: MainWindow) {
                 .collect::<Vec<_>>()
         })
     });
+    let sites = computed(move || store.sites.with(|s| tray_sites(&s.list)));
     let busy = computed(move || store.busy());
     let update = computed(move || store.offer().map(|o| o.version));
     let open_updates = move || {
@@ -46,6 +47,7 @@ pub(crate) fn install(store: Store, main: MainWindow) {
         let states = states.get();
         let busy = busy.get();
         let update = update.get();
+        let (sites, more_sites) = sites.get();
         let icon = match overall(&states) {
             Overall::AllRunning => &icons[0],
             Overall::Some => &icons[1],
@@ -87,6 +89,24 @@ pub(crate) fn install(store: Store, main: MainWindow) {
                 .disabled(busy)
                 .on_select(move || store.act_all(Action::Stop)),
             MenuItem::separator(),
+        ]);
+        if !sites.is_empty() {
+            let mut items: Vec<MenuItem> = sites
+                .into_iter()
+                .map(|(label, url)| {
+                    MenuItem::new(label).on_select(move || store.open_link(url.clone()))
+                })
+                .collect();
+            if more_sites {
+                items.push(MenuItem::separator());
+                items.push(MenuItem::new("All sites…").on_select(move || {
+                    store.open(Page::Overview);
+                    main.show();
+                }));
+            }
+            menu.push(MenuItem::submenu("Sites", items));
+        }
+        menu.extend([
             MenuItem::new("Open wsv").on_select(move || main.show()),
             MenuItem::new("Quit").on_select(quit),
         ]);

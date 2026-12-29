@@ -452,6 +452,22 @@ fn services_line(services: &[(ServiceKind, State)]) -> String {
     format!("wsv: {}", parts.join(", "))
 }
 
+/// The most sites the tray menu lists; the rest are a click away in the app.
+pub const TRAY_SITES: usize = 15;
+
+/// The tray's Sites menu: each site's label and address (those whose folder
+/// is gone left out), and whether there are more than it shows.
+pub fn tray_sites(sites: &[Site]) -> (Vec<(String, String)>, bool) {
+    let mut entries: Vec<_> = sites
+        .iter()
+        .filter(|s| !s.missing)
+        .map(|s| (s.domain.clone(), s.url.clone()))
+        .collect();
+    let more = entries.len() > TRAY_SITES;
+    entries.truncate(TRAY_SITES);
+    (entries, more)
+}
+
 /// One version of a stack on the Versions screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ver {
@@ -1000,5 +1016,30 @@ mod tests {
         let mut d = v(false, false, false);
         d.default = true;
         assert_eq!(d.tags(), "available, default, not in catalog");
+    }
+
+    #[test]
+    fn the_tray_lists_sites_up_to_a_limit() {
+        let site = |i: usize, missing| Site {
+            name: format!("s{i}"),
+            kind: "WordPress",
+            url: format!("http://s{i}.local"),
+            domain: format!("s{i}.local"),
+            https: false,
+            path: String::new(),
+            keeps_folder: false,
+            missing,
+            php: None,
+            php_version: None,
+        };
+        assert_eq!(tray_sites(&[]), (Vec::new(), false));
+        // A site whose folder is gone has nothing to open.
+        let (list, more) = tray_sites(&[site(1, false), site(2, true)]);
+        assert_eq!(list, [("s1.local".into(), "http://s1.local".into())]);
+        assert!(!more);
+        let many: Vec<Site> = (0..TRAY_SITES + 1).map(|i| site(i, false)).collect();
+        assert!(!tray_sites(&many[1..]).1);
+        let (list, more) = tray_sites(&many);
+        assert_eq!((list.len(), more), (TRAY_SITES, true));
     }
 }

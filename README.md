@@ -244,7 +244,7 @@ The window is a **control room**: a sidebar of everything wsv manages, and the s
 - **Logs:** the end of each service's logs and the supervisor's, read again every second while the page is open; open the file or show it in Explorer. A service's **Logs** link opens it here on that service.
 - **Settings** (`Ctrl ,`): updates; the supervisor (wsvd): Start, Stop, Restart, Open log, **Start wsvd automatically**, **Restart services that stop unexpectedly**, its recent events; the **local certificate authority** (**Trust** / **Make and trust**, **Remove trust**, **Show file**); where wsv keeps its files, and the **document root** (**Change…**, **Use default**; locked while `DOCUMENT_ROOT` is set).
 - **Keys:** `Ctrl 1` Overview, `Ctrl N` new site, `Ctrl ,` Settings, `Ctrl O` / `Ctrl Shift O` open the selected site / its admin.
-- **Tray icon:** a dot that is green when everything runs, amber when some does, grey when nothing does; its tooltip names each service's state; its menu toggles each service, starts or stops all, opens the window or quits. Closing the window keeps wsv in the tray.
+- **Tray icon:** a dot that is green when everything runs, amber when some does, grey when nothing does; its tooltip names each service's state; its menu toggles each service, starts or stops all, opens a site in the browser (**Sites**, up to 15; **All sites…** opens the app), opens the window or quits. Closing the window keeps wsv in the tray.
 
 ```pwsh
 wsv-gui            # opens the window (a second launch brings it forward)

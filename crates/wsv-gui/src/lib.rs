@@ -36,6 +36,9 @@ const POLL_EVERY: Duration = Duration::from_secs(1);
 /// ...and every this many ticks while only the tray is (5 s); as often,
 /// a supervisor that started meanwhile is looked for.
 const HIDDEN_TICKS: u32 = 5;
+/// How many polls between two looks at the sites: one made or deleted with
+/// the CLI shows in the sidebar and the tray menu within a minute.
+const SITES_TICKS: u32 = 60;
 
 #[derive(Clone, PartialEq, Props)]
 pub struct AppProps {
@@ -134,6 +137,9 @@ pub fn App(props: AppProps) -> impl IntoElement {
             *t = t.wrapping_add(1);
             *t
         });
+        if n.is_multiple_of(SITES_TICKS) {
+            store.load_sites();
+        }
         // While the supervisor pushes the status, there is nothing to ask.
         if untracked(|| store.pushed.get()) {
             return;
