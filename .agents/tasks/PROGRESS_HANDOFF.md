@@ -1,38 +1,38 @@
 # Progress Handoff
 
-## Current Session: DONE (only wsv's own sites are sites; the generated admin password is shown; lower-case names; released as v0.3.3; the update button released as v0.3.4). The new site's password card and the Settings layout released as v0.3.5
+## Current Session: uninstaller, MySQL 9.7 LTS, skip a version, background downloads, `wsv self-update`, sites in the tray, continued downloads (not released yet; the latest release is v0.3.5)
 
 Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 ### Decisions
 
-- **What is a site:** one with a record (`<data dir>/sites/<name>.json`). No marker file in project folders. The user moved the document root to `D:/projects` and all 54 projects there were listed as sites, and `site delete` would have accepted them. A folder without a record counts only if wsv's own Nginx config for that name serves that very folder (`site::older_site`: sites from before the records).
-- Any other folder is refused by `info`, `delete`, `https` and `php`, and takes no name or domain. Its own folder still can't be used for a new site unless it is empty.
-- `site::slug` always gives lower case ("WP" becomes `wp`, `wp.local`); the typed text stays the default title. Existing sites keep their names.
-- The GUI's generated admin password was lost when the form closed (core reports only a password it generated itself). v0.3.3 showed it in the result's toast, but only 3 toasts fit, so newer ones could push it out. Now (after v0.3.4) `NewSite::generated_password` and `Done::login` put it in `Store::logins`, and the site's page shows a card with username and password (`pages/site.rs::login_card`) until **I've saved it**, the site's deletion, or wsv quits. In memory only, never on disk. The page isn't left for the Overview while the card shows, even if the site list fails. A typed password isn't shown again.
-
-- **Update button** (after v0.3.3): the sidebar's text link became a button above Logs and Settings (`shell::update_button`). One press installs and restarts (`Subject::Wsv` marks the job), with the progress on it; on the rail its glyph and a dot stay. A copy that can't replace itself opens Settings. Outlined, not filled: the filled violet is the page's primary action. The release notes stay in Settings.
-
-- **Settings layout** (released in v0.3.5): one card (`ui::panel`) per group, all as wide, one under another in a 900 point column (`size::SETTINGS_MAX`), with the group's name in its `card_head`, as on every other screen: `pages/settings.rs::group`. The first version had the names outside the cards, at their left; the user found that odd (a second sidebar). wsvd's and the CA's state and buttons are in their card's head, `ui::setting`, `ui::setting_item`. A version without cards was dropped because it didn't match the other screens; no lines between rows, the user found them too many. The options are switches, wsvd shows only the buttons that apply, Recent activity folds, paths are cut in the middle with a tooltip. Checked headless, then in a real window (sandbox) at 1920, 1150 and 800 wide, wsvd stopped and running, with a long path (`.agents/screenshots/settings-*.png`, local). Not seen: the path's tooltip. Its fold arrow then got the direction of the new-site form's (tests only since).
+- **Uninstaller:** `wsv uninstall`, `scripts/uninstall.ps1` (works without wsv) and the "Installed apps" entry. It removes only a folder with `.wsv-app`; wsv's leftovers (data, MySQL password, CA, hosts) are separate choices, off by default. Sites, databases, stacks and their configs always stay.
+- **MySQL lines:** a switch to a newer line (8.4 to 9.7) needs a yes, after a warning that names a backup command (`install/mysql_upgrade.rs`, `Reporter::confirm_upgrade`; `--yes` in the CLI, a box in the app). A downgrade is refused, with the commands that put the `.bak-*` data back. "The version to install" is the catalog's default, never its newest, so 9.7 is never pushed on anyone.
+- **Skip this version:** `updates.skipped` in `settings.json`. `Store::offer()` is what the sidebar, tray and notification use; Settings shows the skipped version too, with **Don't skip**.
+- **The updater is wsv's own now** (`wsv-core/src/update.rs`), shared by the app and the CLI. `nsh-updater` is gone from the tree: it pulled in tokio, and only its signature format was needed (Ed25519 over a prefix plus the manifest), which graviola verifies. The rule "no nsh-updater in the CLI" stands. `nsh update-manifest` still writes the manifest in `release.ps1`.
+- **Background download:** `<data dir>/updates/wsv-<ver>.zip`, verified when it arrives and again right before installing. Old, skipped and partial files are deleted. A failure is silent and tried again at the next check. Switch `updates.download`, on by default. A copy that can't update itself downloads nothing.
+- **Broken downloads continue** (`install/download.rs`): reconnect with a Range request, five growing pauses, any progress starts them over. A stack's part stays as `<version folder>.<n>.download` when the network fails, and the next try continues it. wsv's own update and WordPress only continue within one run. The checksum always covers the whole file.
+- **Tray:** a **Sites** submenu, at most 15 (`model::TRAY_SITES`), then **All sites…**. Sites are read again every 60 polls, so ones made with the CLI appear.
 
 ### Verified
 
-- fmt, clippy `-D warnings` (Windows, Linux, macOS targets): clean. Tests: 8 + 159 + 19 + 40 passed for v0.3.3; the GUI's are 19 + 42 with the update button.
-- Update button in a real window (a throwaway build with a faked update, sandbox data, its own app id), at 1920, 1000 and 800 wide, idle and downloading: `.agents/screenshots/update-button.png` (local). Not run: a real update through it.
-- Release v0.3.3: dry run first, then published; `latest.json` of the latest release said 0.3.3. v0.3.4: the same way; the feed said 0.3.4. v0.3.5: the same way; the feed says 0.3.5.
-- Sandbox CLI: `site create WP` made `www/wp`; a folder of the user's was not listed, and create over it and delete of it were refused; a site without its record was still listed and deleted.
-- Live, read-only: `site list` shows only `wp`; `site info multay-one` is refused.
-- Site creation through the installed 0.3.2 GUI (`http://wp.local`, `D:/projects/wp`) worked; front page, a post, REST API and the login page load.
-
-- Password card: workspace tests 8 + 159 + 19 + 45 passed, clippy (Windows) clean. A real create through the GUI's backend in the sandbox (started by a throwaway build, not the form): the password on the card logged in to wp-admin, a wrong one didn't. Pictures at 1920 and 800 wide: `.agents/screenshots/new-site-password.png` (local).
+- fmt; clippy `-D warnings` on Windows, Linux and macOS targets: clean. Tests: 10 (cli) + 179 (core) + 17 + 51 (gui) pass. No tokio in the CLI's tree.
+- Uninstaller: real runs on throwaway copies.
+- `wsv self-update`: a throwaway copy built as 0.3.4 updated itself to the published 0.3.5 (check, `--json`, refusal without `--yes`, refusal for a copy without `.wsv-app`, install, "Installed apps" version, from a download that waited, and with a changed one, which it refused).
+- MySQL in the sandbox: 8.4 to 9.7 with a WordPress site, a new site on 9.7, the refused downgrade, the way back it names, the backup command as root (on a throwaway server). A wsv killed in the middle of the download continued it.
+- Real window (sandbox data, own app id) at 1920, 1150 and 800: Settings with an update, skipped, and downloaded in the background; MySQL's upgrade box; the tray's Sites menu opening a site in the browser; the tooltip of a cut path. Pictures: `.agents/screenshots/` (local).
 
 ### Still to do
 
-- Not tried: a real update through the new button (the first can be 0.3.4 to 0.3.5).
-- The user picked the next tasks (uninstaller, MySQL 9.7 LTS, skip a version, background downloads, `wsv self-update`, sites in the tray): `.agents/prompts/AGENT_PROMPT.md`.
+- **MySQL 9.7 for Linux and macOS** is not in the catalog yet (Windows only). `pwsh scripts/update-catalog.ps1 -Add mysql=9.7.4.1` downloads and hashes the builds (about 1.6 GB; no Intel Mac build upstream), then `cargo test -p wsv-core catalog`, commit. `-Platform` limits it.
+- **No release yet:** everything here is on `main` after v0.3.5. Publish only with the user's yes.
+- Not tried: the app reopening after an update installed from its button (the install itself works; the published 0.3.5 ignores `WSV_GUI_APP_ID`, so the test copy handed over to the user's app). Ask the user how 0.3.4 to 0.3.5 went.
+- Uninstaller, not tried: the interactive questions, Uninstall pressed in the real Windows Settings, the administrator prompt for hosts entries.
+- The switch to 9.7 through the app's button was not run to the end (the box and Cancel were; the CLI ran both ways).
 
 ### Notes
 
+- To test an update for real: build with a lower `version` in `Cargo.toml`, put the programs and a `.wsv-app` in a throwaway folder, and set `LOCALAPPDATA`, `WSV_REGISTRY_ROOT`, `WSV_START_MENU` and `WSV_DATA_DIR`.
 - UI Automation's `SetValue` moves the focus into the field: what the user types elsewhere at that moment lands in wsv's form. Tell the user before driving their window.
 - `C:\tools\wsv-sandbox\sandbox-env.ps1` still calls `D:\cargo-target\release\wsv.exe`, which no longer exists. Dot-source it and run `D:\cargo-target\wsv\release\wsv.exe` directly.
-- Disk cleanup: the cross-target folders and the sandbox's test sites were removed; sandbox MySQL is stopped. Free: C: 41.3 GB, D: 95.8 GB.
+- Disk cleanup: the cross-target folders, the sandbox's test sites, MySQL 9.7 in the sandbox and the throwaway copies are gone; sandbox services are stopped. Free: C: 28.7 GB, D: 85.8 GB.
