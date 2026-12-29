@@ -68,6 +68,8 @@ pub enum Command {
     /// The supervisor (wsvd): keeps started services running, restarting the ones that stop
     #[command(subcommand)]
     Supervisor(SupervisorCommand),
+    /// Update wsv itself to the newest signed release: shows what changed, then asks
+    SelfUpdate(SelfUpdateArgs),
     /// Remove wsv itself: its folder, PATH entry and Start Menu shortcut (sites, databases and stacks stay)
     Uninstall(UninstallArgs),
     /// Print a shell completion script, e.g. `wsv completions pwsh | Out-String | Invoke-Expression`
@@ -78,6 +80,16 @@ pub enum Command {
     // The internal `php-watchdog`, `hosts-helper` and `wsvd` commands are
     // handled before clap, by `wsv_core::internal::dispatch` (shared with
     // wsv-gui).
+}
+
+#[derive(Debug, Args)]
+pub struct SelfUpdateArgs {
+    /// Only say whether there is a newer version, and what changed
+    #[arg(long, conflicts_with = "yes")]
+    pub check: bool,
+    /// Install without asking
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Args)]
@@ -550,6 +562,19 @@ mod tests {
             }))
         ));
         assert!(Cli::try_parse_from(["wsv", "config", "ca", "--trust", "--untrust"]).is_err());
+    }
+
+    #[test]
+    fn parses_self_update() {
+        let cli = Cli::try_parse_from(["wsv", "self-update", "--check"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::SelfUpdate(SelfUpdateArgs {
+                check: true,
+                yes: false
+            }))
+        ));
+        assert!(Cli::try_parse_from(["wsv", "self-update", "--check", "--yes"]).is_err());
     }
 
     #[test]

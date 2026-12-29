@@ -6,6 +6,7 @@ mod config;
 mod menu;
 mod output;
 mod prompt;
+mod self_update;
 mod site;
 mod stack;
 mod supervisor;
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
         Command::Site(cmd) => site::run(cmd, &Config::load(), out),
         Command::Config(cmd) => config::run(cmd, &Config::load(), out),
         Command::Supervisor(cmd) => supervisor::run(cmd, &Config::load(), out),
+        Command::SelfUpdate(args) => self_update::run(&args, &Config::load(), out),
         Command::Uninstall(args) => uninstall::run(&args, &Config::load(), out),
         Command::Completions { shell } => {
             let shell = match shell {
