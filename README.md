@@ -24,12 +24,22 @@ It downloads `wsv-<version>-windows-x86_64.zip` from the [releases](https://gith
 
 ### Updates
 
-The desktop app checks for a newer wsv when it starts, then again every hour while its window is open and every six hours while it sits in the tray. A failed background check (offline) stays quiet. **Settings › Updates** shows the result and has **Check now**. When there is a newer version, the sidebar shows **Update & restart**, and the tray menu gets **Update to vX…** and a line in its tooltip. If the window is closed, a Windows notification says so too, once per version; clicking it opens Settings. **Skip this version** in Settings silences the sidebar, the tray and the notification for that one version; **Check now** still shows it, with **Don't skip** to undo, and the next newer version is announced as usual. Nothing installs by itself. **Install … and restart** does the following:
+The desktop app checks for a newer wsv when it starts, then again every hour while its window is open and every six hours while it sits in the tray. A failed background check (offline) stays quiet. **Settings › Updates** shows the result and has **Check now**. When there is a newer version, the sidebar shows **Update & restart**, and the tray menu gets **Update to vX…** and a line in its tooltip. If the window is closed, a Windows notification says so too, once per version; clicking it opens Settings. **Skip this version** in Settings silences the sidebar, the tray and the notification for that one version; **Check now** still shows it, with **Don't skip** to undo, and the next newer version is announced as usual. A newer version is downloaded in the background, so installing it doesn't wait for the download (switch **Download updates in the background** in Settings, on by default; a skipped version isn't downloaded, and a failed download stays quiet and is tried again at the next check). Nothing installs by itself. **Install … and restart** does the following:
 
-- downloads the release and checks it: the manifest (`latest.json`) must carry a valid Ed25519 signature from wsv's release key, whose public half is built into the app ([assets/release-key.pub](assets/release-key.pub)), and the zip must match the SHA-256 in that signed manifest;
+- downloads the release unless that was done already, and checks it right before installing: the manifest (`latest.json`) must carry a valid Ed25519 signature from wsv's release key, whose public half is built into wsv ([assets/release-key.pub](assets/release-key.pub)), and the zip must match the SHA-256 in that signed manifest;
 - replaces `wsv.exe` and `wsv-gui.exe` in the install folder, then restarts the app.
 
 It never installs an older version. Services keep running during an update. A running `wsv.exe` (the PHP watchdog, wsvd) keeps its old copy until it restarts. The app restarts an outdated wsvd at launch, and the next PHP restart picks up the new watchdog.
+
+Without the app, the CLI does the same, with the same checks:
+
+```pwsh
+wsv self-update            # shows the newer version and what changed, asks, installs
+wsv self-update --check    # only looks (--json for scripts)
+wsv self-update --yes      # doesn't ask
+```
+
+If the app is open or wsvd runs, it tells you to restart them: they keep the old version until then. Only a copy installed from a release updates itself, never one from `cargo install`.
 
 A release also brings the newest stack versions, because the catalog of versions and checksums is built into wsv. See [Keeping the stacks current](#keeping-the-stacks-current).
 
@@ -82,6 +92,7 @@ wsv completions pwsh | Out-String | Invoke-Expression   # add to your $PROFILE
 wsv                              # interactive menu (in a terminal)
 wsv --help                       # help; every subcommand has --help too
 wsv --version                    # or -V
+wsv self-update [--check]        # update wsv itself
 
 # Services: nginx, php, mysql, redis, valkey, mailpit. Without a name: nginx,
 # php, mysql, plus redis/valkey/mailpit once installed (Redis and Valkey share

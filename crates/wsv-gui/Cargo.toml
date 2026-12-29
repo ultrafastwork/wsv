@@ -22,8 +22,6 @@ wsv-core.workspace = true
 nsh-core.workspace = true
 nsh-base.workspace = true
 nsh-platform-windows.workspace = true
-nsh-updater.workspace = true
-serde_json.workspace = true
 
 [build-dependencies]
 embed-resource.workspace = true

@@ -6,7 +6,6 @@
 
 use crate::backend::{Action, Backend, Done, JobReporter, NewLogin};
 use crate::model::{self, Site, Svc};
-use crate::update::{Found, Offer};
 use nsh_core::prelude::*;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -14,6 +13,7 @@ use std::time::{Duration, SystemTime};
 use wsv_core::settings::Settings;
 use wsv_core::site::PhpChoice;
 use wsv_core::supervisor::{Info, Update};
+use wsv_core::update::{Found, Offer};
 use wsv_core::{Error, ServiceKind};
 
 /// How often the job's progress is copied to the screen.
@@ -206,8 +206,13 @@ pub struct Store {
     pub settings: Signal<Option<Settings>>,
     /// What the last check for a newer wsv found.
     pub update: Signal<UpdateState>,
+    /// The newer version that is downloaded, waiting for the user's click.
+    pub downloaded: Signal<Option<String>>,
     /// A request to the feed is out.
     update_asking: Stored<bool>,
+    /// A download in the background: runs, and whether to look again after.
+    preparing: Stored<bool>,
+    prepare_again: Stored<bool>,
     polling: Stored<bool>,
     /// A subscription is being made or read.
     feeding: Stored<bool>,
@@ -240,7 +245,10 @@ impl Store {
             pushed: signal(false),
             settings: signal(None),
             update: signal(UpdateState::Unknown),
+            downloaded: signal(None),
             update_asking: stored(false),
+            preparing: stored(false),
+            prepare_again: stored(false),
             polling: stored(false),
             feeding: stored(false),
             next_notice: stored(0),
@@ -475,6 +483,7 @@ impl Store {
                 if untracked(|| self.update.get()) != state {
                     self.update.set(state);
                 }
+                self.prepare_update();
             })
         });
     }
@@ -489,6 +498,46 @@ impl Store {
             .settings
             .with(|s| s.as_ref().map(|s| s.updates.skipped.clone()))?;
         (skipped.as_deref() != Some(offer.version.as_str())).then_some(offer)
+    }
+
+    /// Download the version on offer in the background, unless it is
+    /// skipped or the settings say no; then only delete what was
+    /// downloaded before. Quiet: if it fails, installing downloads it as
+    /// usual, and the next check tries again.
+    fn prepare_update(self) {
+        let settled = untracked(|| {
+            self.settings.with(Option::is_some)
+                && matches!(
+                    self.update.get(),
+                    UpdateState::UpToDate | UpdateState::Available(_)
+                )
+        });
+        if !settled {
+            return;
+        }
+        if self.preparing.replace(true) {
+            self.prepare_again.replace(true);
+            return;
+        }
+        let wanted = untracked(|| {
+            self.offer().filter(|_| {
+                self.settings
+                    .with(|s| s.as_ref().is_some_and(|s| s.updates.download))
+            })
+        });
+        let backend = self.backend();
+        self.in_root(|| {
+            spawn(async move {
+                let version = wanted.as_ref().map(|o| o.version.clone());
+                let ready = blocking(move || backend.prepare_update(wanted.as_ref())).await;
+                self.downloaded
+                    .set(version.filter(|_| matches!(ready, Ok(Ok(())))));
+                self.preparing.replace(false);
+                if self.prepare_again.replace(false) {
+                    self.prepare_update();
+                }
+            })
+        });
     }
 
     /// "Skip this version" (`None`: undo it), saved in the settings.
@@ -516,6 +565,7 @@ impl Store {
             spawn(async move {
                 if let Ok(s) = blocking(move || backend.settings()).await {
                     self.settings.set(Some(s));
+                    self.prepare_update();
                 }
             })
         });
@@ -545,6 +595,7 @@ impl Store {
                     Err(e) => self.notify(Tone::Error, e.to_string(), Vec::new(), None),
                 }
                 self.poll_supervisor();
+                self.prepare_update();
             })
         });
     }

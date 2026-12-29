@@ -14,6 +14,8 @@ repository = "https://github.com/ultrafastwork/wsv"
 wsv-core = { path = "crates/wsv-core" }
 anstream = "1.0.1"
 anstyle = "1.0.15"
+# The release feed's signature
+base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
 clap_complete = "4.6.12"
 # Build scripts: the icon and version info in the Windows executables
@@ -31,10 +33,6 @@ nsh-base = { version = "0.10.1", default-features = false }
 nsh-platform-windows = { version = "0.10.1", default-features = false }
 nsh-engine = { version = "0.10.1", default-features = false }
 nsh-testing = { version = "0.10.1", default-features = false }
-# Self-update of wsv-gui and wsv.exe (signed manifest, verified download,
-# replacing the install folder). Sync, no network of its own: wsv-core's
-# HTTPS client fetches.
-nsh-updater = "0.10.1"
 sha1 = "0.11.0"
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 # Linux credential store: the Secret Service over D-Bus (GNOME Keyring,

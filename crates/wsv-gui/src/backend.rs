@@ -5,7 +5,6 @@
 //! app calls them on a worker thread (`nsh_core::blocking`), never on the
 //! UI's.
 
-use crate::update::{self, Found, Offer};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use wsv_core::catalog::Catalog;
@@ -20,6 +19,7 @@ use wsv_core::site::{
     self, CreateOptions, FileAccess, HostsMode, PhpChoice, SiteDetails, SiteSummary,
 };
 use wsv_core::supervisor::{self, Control, Info, StartOutcome, Update};
+use wsv_core::update::{self, Found, Offer};
 use wsv_core::upstream::{self, Freshness};
 use wsv_core::versions::{self, StackVersions};
 use wsv_core::{Config, Error, ServiceKind, secrets};
@@ -256,7 +256,12 @@ pub trait Backend: Send + Sync + 'static {
     fn can_update(&self) -> Result<(), Error> {
         Err(Error::new("Updates aren't available here."))
     }
-    /// Download, verify and install `offer` over this copy (the app then restarts).
+    /// Have `wanted` downloaded and verified for `install_update`, and delete
+    /// every other download (`None`: all).
+    fn prepare_update(&self, _wanted: Option<&Offer>) -> Result<(), Error> {
+        Err(Error::new("Updates aren't available here."))
+    }
+    /// Install `offer` over this copy, downloading it first if it isn't here (the app then restarts).
     fn install_update(&self, _offer: &Offer, _r: &dyn Reporter) -> Result<Done, Error> {
         Err(Error::new("Updates aren't available here."))
     }
@@ -647,8 +652,15 @@ impl Backend for Core {
         update::installation().map(|_| ())
     }
 
+    fn prepare_update(&self, wanted: Option<&Offer>) -> Result<(), Error> {
+        // A copy that can't update itself has no use for a download, and
+        // leaves an installed copy's alone.
+        update::installation()?;
+        update::prepare(&self.cfg(), wanted)
+    }
+
     fn install_update(&self, offer: &Offer, r: &dyn Reporter) -> Result<Done, Error> {
-        update::install(offer, r)?;
+        update::install(&self.cfg(), offer, r)?;
         Ok(Done::new(format!(
             "wsv {} is installed: restarting.",
             offer.version

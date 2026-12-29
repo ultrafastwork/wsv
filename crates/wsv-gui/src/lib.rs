@@ -17,7 +17,6 @@ mod shell;
 pub mod store;
 mod tray;
 mod ui;
-pub mod update;
 
 pub use ui::theme::{APPEARANCE, tokens};
 

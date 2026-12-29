@@ -17,12 +17,24 @@ pub struct Settings {
 }
 
 /// Updates of wsv itself, in the app.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateSettings {
     /// A version the user doesn't want to hear about ("Skip this version").
     /// Only that one: the next newer release shows again.
     pub skipped: Option<String>,
+    /// Download a newer version as soon as a check finds it, so installing
+    /// it (always the user's click) doesn't wait for the download.
+    pub download: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            skipped: None,
+            download: true,
+        }
+    }
 }
 
 /// How the supervisor (`wsvd`) runs.
@@ -95,6 +107,7 @@ mod tests {
             },
             updates: UpdateSettings {
                 skipped: Some("9.9.9".into()),
+                download: false,
             },
         };
         changed.save(&cfg).unwrap();

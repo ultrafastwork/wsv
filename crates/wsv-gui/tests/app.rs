@@ -19,6 +19,7 @@ use wsv_core::site::root::RootInfo;
 use wsv_core::site::wordpress::Release;
 use wsv_core::site::{self, FolderOrigin, PhpChoice, SiteDetails, SiteKind, SiteSummary};
 use wsv_core::supervisor::{Event, Info, Level, Update, Watch};
+use wsv_core::update::{Found, Offer};
 use wsv_core::upstream::Freshness;
 use wsv_core::versions::{ActiveState, StackVersions, VersionEntry};
 use wsv_core::{Error, ServiceKind};
@@ -26,7 +27,6 @@ use wsv_gui::backend::{
     Action, Backend, CaStatus, Done, Feed, NewLogin, NewSite, PasswordState, SiteCheck, SourceInfo,
     StartFrom,
 };
-use wsv_gui::update::{Found, Offer};
 use wsv_gui::{App, AppProps};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -62,6 +62,8 @@ struct Fake {
     newer: Mutex<Option<&'static str>>,
     /// Asking the release feed fails.
     offline: Mutex<bool>,
+    /// The version downloaded in the background.
+    prepared: Mutex<Option<String>>,
     /// How often the release feed was asked.
     checks: Mutex<usize>,
     /// While set, a service action waits for the test to send.
@@ -169,6 +171,12 @@ impl Backend for Fake {
         if self.fixed {
             return Err(Error::new("This copy was not installed from a release."));
         }
+        Ok(())
+    }
+
+    fn prepare_update(&self, wanted: Option<&Offer>) -> Result<(), Error> {
+        self.can_update()?;
+        *self.prepared.lock().unwrap() = wanted.map(|o| o.version.clone());
         Ok(())
     }
 
@@ -1113,6 +1121,39 @@ fn a_skipped_version_stays_quiet_until_the_next_one() {
     app.fast_forward(Duration::from_secs(60 * 60)).unwrap();
     app.wait_for("id:update-available").unwrap();
     app.wait_for("text:9.9.10").unwrap();
+}
+
+#[test]
+fn a_newer_version_downloads_in_the_background() {
+    let fake = Arc::new(Fake {
+        newer: Mutex::new(Some("9.9.9")),
+        ..Fake::default()
+    });
+    let prepared = |fake: &Fake| fake.prepared.lock().unwrap().clone();
+    let mut app = start(fake.clone());
+    app.press("id:side-settings").unwrap();
+    app.wait_for("text:/^wsv 9.9.9 is available and downloaded/")
+        .unwrap();
+    assert_eq!(prepared(&fake).as_deref(), Some("9.9.9"));
+    // Never installed without a click.
+    assert!(!fake.calls().iter().any(|c| c.starts_with("update ")));
+
+    // Skipped: the download goes. Undone: it comes back.
+    app.press("id:skip-update").unwrap();
+    app.wait_for("text:Skipped").unwrap();
+    app.wait_until("the download", WAIT, |_| prepared(&fake).is_none())
+        .unwrap();
+    app.press("id:unskip-update").unwrap();
+    app.wait_until("the download", WAIT, |_| prepared(&fake).is_some())
+        .unwrap();
+
+    // Switched off: not downloaded, still offered.
+    app.press("id:download-updates").unwrap();
+    app.wait_until("the download", WAIT, |_| prepared(&fake).is_none())
+        .unwrap();
+    app.wait_for("text:/^wsv 9.9.9 is available \\(this/")
+        .unwrap();
+    app.wait_for("id:install-update").unwrap();
 }
 
 #[test]

@@ -111,7 +111,7 @@ function Get-WsvProcess {
     }
 }
 
-$dataEntries = 'bin', 'logs', 'sites', 'tmp', '.env', 'settings.json', 'settings.json.tmp'
+$dataEntries = 'bin', 'logs', 'sites', 'tmp', 'updates', '.env', 'settings.json', 'settings.json.tmp'
 $hasData = [bool]($dataEntries | Where-Object { Test-Path -LiteralPath (Join-Path $data $_) })
 # Its heading names the credential always, a second line only if it exists.
 $hasPassword = @(cmdkey "/list:$credential" | Select-String -SimpleMatch $credential).Count -gt 1

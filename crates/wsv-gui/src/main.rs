@@ -23,7 +23,7 @@ fn main() -> ExitCode {
             .join("wsv-gui-crash.log"),
     );
     // The old exes an update renamed (in use until that copy quit).
-    wsv_gui::update::clean_up();
+    wsv_core::update::clean_up();
     let hidden = std::env::args().skip(1).any(|a| a == "--hidden");
     let props = AppProps::new(Arc::new(Core::load())).hidden(hidden);
 
@@ -39,7 +39,7 @@ fn main() -> ExitCode {
             app_id: std::env::var("WSV_GUI_APP_ID")
                 .ok()
                 .filter(|id| !id.trim().is_empty())
-                .unwrap_or_else(|| wsv_gui::update::APP_ID.to_owned()),
+                .unwrap_or_else(|| wsv_core::update::APP_ID.to_owned()),
             size: (960, 680),
             single_instance: true,
             ..Default::default()

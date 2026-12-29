@@ -96,9 +96,9 @@ try {
     $m = Get-Content $manifest -Raw | ConvertFrom-Json
     $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($m.version -ne $version -or $m.platforms.'windows-x86_64'.sha256 -ne $sha) { throw 'The manifest does not match the archive.' }
-    # The app's own check: the signature against the key built into wsv-gui.
+    # The app's own check: the signature against the key built into wsv.
     $env:WSV_VERIFY_RELEASE = $Out
-    cargo test --release --locked -p wsv-gui --lib update::tests::built_release_verifies -- --exact --quiet
+    cargo test --release --locked -p wsv-core --lib update::tests::built_release_verifies -- --exact --quiet
     $failed = $LASTEXITCODE
     Remove-Item Env:WSV_VERIFY_RELEASE
     if ($failed) { throw 'The signed manifest does not verify with assets/release-key.pub.' }

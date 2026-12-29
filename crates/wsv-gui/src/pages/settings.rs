@@ -54,6 +54,13 @@ pub fn settings() -> impl IntoElement {
                     view(),
                     view()
                         .child(updates_item(store))
+                        .child(option_item(
+                            store,
+                            "download-updates",
+                            "Download updates in the background",
+                            "A newer wsv is downloaded when a check finds it. It installs only when you say so.",
+                            |s| &mut s.updates.download,
+                        ))
                         .child(document_root_item(store)),
                 ))
                 .child(supervisor_group(store))
@@ -104,6 +111,7 @@ fn updates_item(store: Store) -> impl IntoElement {
     let notes = move || offer().and_then(|o| o.notes);
     let refusal = move || installable.with(|i| i.as_ref().and_then(|r| r.clone().err()));
 
+    let ready = move |v: &str| store.downloaded.with(|d| d.as_deref() == Some(v));
     let line = move || match state.get() {
         UpdateState::Unknown | UpdateState::Checking => {
             format!("This is wsv {}.", wsv_core::VERSION)
@@ -115,8 +123,13 @@ fn updates_item(store: Store) -> impl IntoElement {
             wsv_core::VERSION
         ),
         UpdateState::Available(o) => format!(
-            "wsv {} is available (this is {}). It brings the newest stack releases with it.",
+            "wsv {} is available{} (this is {}). It brings the newest stack releases with it.",
             o.version,
+            if ready(&o.version) {
+                " and downloaded"
+            } else {
+                ""
+            },
             wsv_core::VERSION
         ),
         UpdateState::Failed(e) => e,

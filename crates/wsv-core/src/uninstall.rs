@@ -15,22 +15,21 @@ use crate::fsutil::{self, posix, same_or_inside};
 use crate::platform;
 use crate::process::{self, Snapshot};
 use crate::service::{self, Reporter, ServiceKind, State};
-use crate::{certs, hosts, secrets, settings, site, supervisor};
+use crate::{certs, hosts, secrets, settings, site, supervisor, update};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The file that marks a folder as wsv's own install (the release zip has
-/// it): an update replaces and an uninstall deletes only such a folder.
-pub const MARKER: &str = ".wsv-app";
+pub use crate::update::MARKER;
 
 /// What wsv keeps in its data folder, besides the CA. Nothing else in that
 /// folder is deleted.
-const DATA_ENTRIES: [&str; 7] = [
+const DATA_ENTRIES: [&str; 8] = [
     "bin",
     "logs",
     "sites",
     "tmp",
+    update::DOWNLOADS,
     ".env",
     settings::FILE,
     "settings.json.tmp",
@@ -444,10 +443,10 @@ fn remove_folder(folder: &Path) -> Result<String> {
     })
 }
 
-/// Keeps wsv's entry in "Installed apps" right after an update: this
-/// version, and there at all (installs from before the entry). An entry of
+/// Keeps wsv's entry in "Installed apps" right after an update: `version`
+/// (this copy's folder now holds it), and there at all (installs from before the entry). An entry of
 /// another copy is left alone.
-pub fn refresh_installed_app() {
+pub fn refresh_installed_app(version: &str) {
     let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(Path::to_path_buf))
@@ -463,7 +462,7 @@ pub fn refresh_installed_app() {
         None => platform::default_install_dir().is_some_and(|d| same(&d)),
     };
     if ours {
-        let _ = platform::write_installed_app(&dir, crate::VERSION);
+        let _ = platform::write_installed_app(&dir, version);
     }
 }
 

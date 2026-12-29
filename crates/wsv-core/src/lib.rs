@@ -21,6 +21,7 @@ pub mod site;
 pub mod supervisor;
 #[cfg(windows)]
 pub mod uninstall;
+pub mod update;
 pub mod upstream;
 pub mod version;
 pub mod versions;
