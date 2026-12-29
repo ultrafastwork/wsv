@@ -302,6 +302,15 @@
 		"default": "8.4.13.1",
 		"versions": [
 			{
+				"version": "9.7.4.1",
+				"builds": {
+					"windows-x86_64": {
+						"url": "https://cdn.mysql.com/Downloads/MySQL-9.7/mysql-9.7.4.1-winx64.zip",
+						"sha256": "1989c9a63674c01b0851523f6eaf21f1f4e233e678858423b5b9b6a24420b546"
+					}
+				}
+			},
+			{
 				"version": "8.4.13.1",
 				"builds": {
 					"windows-x86_64": {

@@ -41,7 +41,7 @@ impl UpgradeWarning {
     /// The error when nobody agreed.
     pub fn refusal(&self) -> Error {
         Error::new(format!("{}\n{}", self.title(), self.points.join("\n"))).hint(format!(
-            "Back up first, while MySQL runs:\n{}\nThen repeat the command with --yes.",
+            "Back up first, while MySQL runs:\n{}\nThen stop it (wsv stack stop mysql) and repeat the command with --yes.",
             self.backup_command
         ))
     }

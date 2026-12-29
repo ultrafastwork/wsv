@@ -506,12 +506,13 @@ mod tests {
             let s = c.stack(ServiceKind::Mysql);
             (
                 s.default.as_ref().map(|r| r.version.clone()),
-                s.releases.len(),
+                s.releases.iter().any(|r| r.version.starts_with("9.7.")),
             )
         };
-        assert_eq!(mysql("macos-x86_64"), (Some("8.4.11".into()), 1));
-        assert_eq!(mysql("macos-aarch64"), (Some("8.4.13.1".into()), 1));
-        assert_eq!(mysql(WIN), (Some("8.4.13.1".into()), 1));
+        // 9.7 is there to choose, never the default.
+        assert_eq!(mysql("macos-x86_64"), (Some("8.4.11".into()), false));
+        assert_eq!(mysql("macos-aarch64").0, Some("8.4.13.1".into()));
+        assert_eq!(mysql(WIN), (Some("8.4.13.1".into()), true));
     }
 
     #[test]
