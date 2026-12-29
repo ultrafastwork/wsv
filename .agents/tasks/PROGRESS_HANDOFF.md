@@ -25,7 +25,7 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 ### Still to do
 
-- **MySQL 9.7 for Linux and macOS** is not in the catalog yet (Windows only). `pwsh scripts/update-catalog.ps1 -Add mysql=9.7.4.1` downloads and hashes the builds (about 1.6 GB; no Intel Mac build upstream), then `cargo test -p wsv-core catalog`, commit. `-Platform` limits it.
+- **MySQL 9.7 for Linux and macOS** (Apple silicon) was hashed after v0.4.0: in the catalog on `main`, in the next release. Those builds were not run, only hashed; there is no Intel Mac build upstream.
 - **NSH 0.11.1** and smaller crate updates are out (this release has NSH 0.10.1). Left out of v0.4.0 because what was tested is 0.10.1.
 - Not tried: the app reopening after an update installed from its button (the install itself works; the published 0.3.5 ignores `WSV_GUI_APP_ID`, so the test copy handed over to the user's app). The user's own update from 0.3.5 to 0.4.0 shows it: ask how it went.
 - Uninstaller, not tried: the interactive questions, Uninstall pressed in the real Windows Settings, the administrator prompt for hosts entries.
