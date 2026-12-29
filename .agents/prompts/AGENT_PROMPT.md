@@ -8,7 +8,19 @@ You are working on wsv (`C:\tools\wsv`), a local web stack manager for Windows: 
 2. Run `git status` and check that no other session is working in this folder. If there are changes you didn't make, leave them alone and ask me.
 3. Use PowerShell 7 (`pwsh`) only. Answer me in Indonesian; code, docs and commits stay in English.
 
-## Task: update NSH and the other crates
+## Tasks
+
+In this order, each one finished (tests, docs, commit, push) before the next.
+
+### 1. Install and uninstall from Windows PowerShell 5.1
+
+Windows 11 ships only with Windows PowerShell 5.1, and there `scripts/install.ps1` and `scripts/uninstall.ps1` fail (`-MaximumRetryCount`, a ternary; look for more).
+
+- The same `irm ... | iex` line must work in Windows PowerShell 5.1 and PowerShell 7, with the same result. Mind 5.1's encoding of files without a BOM, TLS, the slow progress bar of `Invoke-WebRequest`, and native commands' stderr.
+- Test both scripts in both shells on a throwaway copy (AGENTS.md: Uninstalling), never on my install. `powershell.exe` is allowed for this test only.
+- Then say so in the README, and tell me: the website still says PowerShell 7.
+
+### 2. Update NSH and the other crates
 
 Bring every crate to its newest version, majors included. As of 2026-12-29:
 

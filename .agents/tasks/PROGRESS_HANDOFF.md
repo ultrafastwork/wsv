@@ -25,6 +25,8 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
 ### Still to do
 
+- **The install and uninstall scripts fail in Windows PowerShell 5.1,** the only one Windows 11 ships with: `install.ps1` uses `Invoke-WebRequest -MaximumRetryCount` (PowerShell 6.1+), `uninstall.ps1` a ternary (7+). Found by reading, not run there. First task in `AGENT_PROMPT.md`.
+- **The website** (`D:\projects\wsv-website`, its own repository and session; last changed 2026-12-22) lacks what v0.4.0 brought, its screenshots are older, and its fallback release is v0.3.1. Its `PowerShell 7` wording changes once the scripts run in 5.1.
 - **MySQL 9.7 for Linux and macOS** (Apple silicon) was hashed after v0.4.0: in the catalog on `main`, in the next release. Those builds were not run, only hashed; there is no Intel Mac build upstream.
 - **NSH 0.11.1** and smaller crate updates are out (this release has NSH 0.10.1). Left out of v0.4.0 because what was tested is 0.10.1.
 - Not tried: the app reopening after an update installed from its button (the install itself works; the published 0.3.5 ignores `WSV_GUI_APP_ID`, so the test copy handed over to the user's app). The user's own update from 0.3.5 to 0.4.0 shows it: ask how it went.
