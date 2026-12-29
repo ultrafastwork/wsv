@@ -10,6 +10,7 @@ mod mysql_upgrade;
 pub mod system;
 
 pub use archive::{Format, extract, extract_zip};
+use download::download_resumable;
 pub use download::{Checksum, download, download_checked, fetch_text, hex};
 pub use mysql_upgrade::{UpgradeWarning, upgrade_warning};
 
@@ -427,6 +428,9 @@ fn download_release(
     let name = kind.stack_name();
     let count = release.archives.len();
     let file = |i: usize| PathBuf::from(format!("{}.{i}.download", versioned.display()));
+    // What arrived of a download that lost its connection stays, for the
+    // next try to continue.
+    let mut keep = false;
     let result = (|| {
         // All downloads first: nothing is extracted unless every checksum matches
         for (i, a) in release.archives.iter().enumerate() {
@@ -436,7 +440,7 @@ fn download_release(
                 String::new()
             };
             r.step(&format!("Downloading {name} {}{part}", release.version));
-            download(&a.url, &file(i), &a.sha256, r)?;
+            download_resumable(&a.url, &file(i), &a.sha256, r).inspect_err(|_| keep = true)?;
         }
         r.note(&format!("{name} downloaded (checksum verified)."));
 
@@ -455,19 +459,38 @@ fn download_release(
             ))
         })
     })();
-    for i in 0..count {
-        let _ = fsutil::remove_all(&file(i));
+    if !keep {
+        for i in 0..count {
+            let _ = fsutil::remove_all(&file(i));
+        }
     }
     result.map_err(|e| {
         let hint = e.hint.clone();
-        let err = Error::new(format!("Failed to extract {name}: {}", e.message));
+        let err = Error::new(format!("Failed to install {name}: {}", e.message));
         match hint {
             Some(h) => err.hint(h),
             None => err,
         }
     })?;
     r.note(&format!("{name} extracted to {}", posix(versioned)));
+    if let Some(base) = versioned.parent() {
+        remove_old_parts(base);
+    }
     Ok(())
+}
+
+/// Deletes the parts of downloads that nobody continued for a week.
+fn remove_old_parts(base: &Path) {
+    const WEEK: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+    for entry in fs::read_dir(base).into_iter().flatten().flatten() {
+        let old = || {
+            let modified = entry.metadata().and_then(|m| m.modified()).ok()?;
+            Some(modified.elapsed().ok()? > WEEK)
+        };
+        if entry.file_name().to_string_lossy().ends_with(".download") && old() == Some(true) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Whether the stack runs from its `-default` folder (PHP: workers or watchdog).
