@@ -1,6 +1,6 @@
 # Progress Handoff
 
-## Current Session: uninstaller, MySQL 9.7 LTS, skip a version, background downloads, `wsv self-update`, sites in the tray, continued downloads (not released yet; the latest release is v0.3.5)
+## Current Session: uninstaller, MySQL 9.7 LTS, skip a version, background downloads, `wsv self-update`, sites in the tray, continued downloads (released as v0.4.0)
 
 Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 
@@ -21,12 +21,13 @@ Earlier sessions: `git log -p -- .agents/tasks/PROGRESS_HANDOFF.md`.
 - `wsv self-update`: a throwaway copy built as 0.3.4 updated itself to the published 0.3.5 (check, `--json`, refusal without `--yes`, refusal for a copy without `.wsv-app`, install, "Installed apps" version, from a download that waited, and with a changed one, which it refused).
 - MySQL in the sandbox: 8.4 to 9.7 with a WordPress site, a new site on 9.7, the refused downgrade, the way back it names, the backup command as root (on a throwaway server). A wsv killed in the middle of the download continued it.
 - Real window (sandbox data, own app id) at 1920, 1150 and 800: Settings with an update, skipped, and downloaded in the background; MySQL's upgrade box; the tray's Sites menu opening a site in the browser; the tooltip of a cut path. Pictures: `.agents/screenshots/` (local).
+- Release v0.4.0: dry run first, then published; the feed says 0.4.0 and the zip matches the signed manifest.
 
 ### Still to do
 
 - **MySQL 9.7 for Linux and macOS** is not in the catalog yet (Windows only). `pwsh scripts/update-catalog.ps1 -Add mysql=9.7.4.1` downloads and hashes the builds (about 1.6 GB; no Intel Mac build upstream), then `cargo test -p wsv-core catalog`, commit. `-Platform` limits it.
-- **No release yet:** everything here is on `main` after v0.3.5. Publish only with the user's yes.
-- Not tried: the app reopening after an update installed from its button (the install itself works; the published 0.3.5 ignores `WSV_GUI_APP_ID`, so the test copy handed over to the user's app). Ask the user how 0.3.4 to 0.3.5 went.
+- **NSH 0.11.1** and smaller crate updates are out (this release has NSH 0.10.1). Left out of v0.4.0 because what was tested is 0.10.1.
+- Not tried: the app reopening after an update installed from its button (the install itself works; the published 0.3.5 ignores `WSV_GUI_APP_ID`, so the test copy handed over to the user's app). The user's own update from 0.3.5 to 0.4.0 shows it: ask how it went.
 - Uninstaller, not tried: the interactive questions, Uninstall pressed in the real Windows Settings, the administrator prompt for hosts entries.
 - The switch to 9.7 through the app's button was not run to the end (the box and Cancel were; the CLI ran both ways).
 
